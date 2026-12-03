@@ -21,9 +21,10 @@ namespace H2Sharp.Linq2Db.Tests.DataProvider;
 /// row per number of the range.
 /// </summary>
 /// <remarks>
-/// The rows a query needs per row of a table are cut by a condition, and not by the bound of
-/// the function: H2 2.5 has no <c>LATERAL</c> and no <c>CROSS APPLY</c>, and the argument of a
-/// table function cannot depend on the row of an outer query.
+///     The range table is a table function of H2. When its bound depends on the row of an
+///     outer query, linq2db asks for it as <c>CROSS APPLY</c>, and the provider writes
+///     <c>CROSS JOIN LATERAL</c> — the H2Sharp engine reads <c>LATERAL</c> as the approved
+///     deviation D-057.
 /// </remarks>
 public class H2SharpTableFunctionTests
 {
@@ -57,6 +58,8 @@ public class H2SharpTableFunctionTests
     {
         using var db = H2SharpDatabase.Open(nameof(The_range_table_is_written_the_way_H2_writes_it));
 
+        db.CreateTable<Row>();
+
         SqlRecorder recorder = new();
         db.AddInterceptor(recorder);
 
@@ -66,9 +69,7 @@ public class H2SharpTableFunctionTests
             where range.X <= row.Id
             select new { row.Name, range.X };
 
-        // The engine does not read a join yet, so the statement cannot run; the statement is
-        // what this test is about, and the recorder has it whether the engine ran it or not.
-        Assert.ThrowsAny<Exception>(() => query.ToList());
+        Assert.Empty(query.ToList());
 
         Assert.Equal(
             """
@@ -102,20 +103,5 @@ public class H2SharpTableFunctionTests
              select row.Name + ":" + range.X).ToList();
 
         Assert.Equal(6, rows.Count);
-    }
-
-    [Fact]
-    public void A_bound_that_depends_on_the_outer_row_is_refused()
-    {
-        using var db = H2SharpDatabase.Open(nameof(A_bound_that_depends_on_the_outer_row_is_refused));
-
-        var query =
-            from row in db.GetTable<Row>()
-            from range in db.SystemRange(1, row.Id)
-            select range.X;
-
-        NotSupportedException e = Assert.Throws<NotSupportedException>(() => query.ToList());
-
-        Assert.Contains("LATERAL", e.Message, StringComparison.Ordinal);
     }
 }

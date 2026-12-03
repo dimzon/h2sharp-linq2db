@@ -44,14 +44,14 @@ public class H2SharpFunctionTests
         using var db = H2SharpDatabase.Open(nameof(A_function_of_java_is_refused_cheerfully));
 
         // H2 2.5 makes a function with CREATE ALIAS and a body of Java code. The port is a
-        // C# engine and does not compile Java, so this form is refused at the statement:
-        // the provider does not pretend the function exists.
-        var refused = Assert.Throws<H2Sharp.H2SharpException>(
+        // C# engine and does not compile Java: SQL aliases are outside its scope (D-037), so
+        // the statement is refused and the provider does not pretend the function exists.
+        var refused = Assert.Throws<H2Sharp.TODOException>(
             () => db.Execute("""
                 CREATE ALIAS "SCALAR_FN" AS $$ String f(int v) { return "done"; } $$
                 """));
 
-        Assert.Contains("ALIAS", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("FunctionAlias", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

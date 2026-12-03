@@ -4,34 +4,33 @@
     <AssemblyName>H2Sharp.Linq2Db</AssemblyName>
     <RootNamespace>LinqToDB.DataProvider.H2Sharp</RootNamespace>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <Description>linq2db provider for H2Sharp, the C# port of H2 Database 2.5.</Description>
+    <PackageTags>linq2db;H2;H2Sharp;database;sql</PackageTags>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
   <!--
-    H2Sharp is the embedded H2 port this provider sits on. It is a sibling repository and is not
-    published to nuget.org yet, so it comes in as a project reference. Set H2SharpProject to point
-    elsewhere once the engine ships as a package.
+    H2Sharp is the embedded H2 port this provider sits on. The engine is published as the
+    H2Sharp package, but the repository is built against a sibling checkout while both are being
+    developed. Set H2SharpProject to point elsewhere.
   -->
   <PropertyGroup>
     <H2SharpProject Condition="'$(H2SharpProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\h2sharp\src\H2Sharp\H2Sharp.csproj</H2SharpProject>
   </PropertyGroup>
 
   <!--
-    linq2db comes from a local checkout too, not from the nuget package: the core is being
-    instrumented while the provider's behaviour is being worked out, and a package cannot be
-    instrumented. Set LinqToDbProject to point elsewhere to build against the released package.
+    linq2db comes from its released package. The core can also be built from a local checkout;
+    that is how it was instrumented while the provider's behaviour was being worked out, and
+    LinqToDbProject switches to it. A package reference is what makes the provider's nupkg name a
+    dependency that consumers can restore; a project reference would name the local version.
   -->
-  <PropertyGroup>
-    <LinqToDbProject Condition="'$(LinqToDbProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\linq2db\Source\LinqToDB\LinqToDB.csproj</LinqToDbProject>
-  </PropertyGroup>
-
-  <!--
-    The references are not pinned to a framework: the engine and the core of linq2db both have a
-    net8.0 and a net10.0 build, and each target of this provider takes the one that matches it.
-  -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(LinqToDbProject)' != ''">
     <ProjectReference Include="$(LinqToDbProject)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(LinqToDbProject)' == ''">
+    <PackageReference Include="linq2db" />
   </ItemGroup>
 
   <ItemGroup>

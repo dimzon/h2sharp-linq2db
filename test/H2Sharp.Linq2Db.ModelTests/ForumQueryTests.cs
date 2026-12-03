@@ -24,8 +24,8 @@ namespace H2Sharp.Linq2Db.ModelTests;
 ///         wrote the most, which forums are quiet, and so on.
 ///     </para>
 ///     <para>
-///         The forms the engine does not read yet are in <see cref="ForumPortGapTests" />, where
-///         they are marked as the gaps of the engine they are.
+///         The forms of H2 2.5 that once did not read are in
+///         <see cref="ForumReferenceFormTests" />, where they stay as regression tests.
 ///     </para>
 /// </remarks>
 public class ForumQueryTests

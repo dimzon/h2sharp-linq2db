@@ -52,18 +52,17 @@ public class ForumSetQueryTests
     }
 
     [Fact]
-    public void A_join_per_row_is_refused_without_lateral()
+    public void An_array_of_the_query_is_read_as_rows()
     {
-        using var db = ForumDatabase.Filled(nameof(A_join_per_row_is_refused_without_lateral));
+        using var db = ForumDatabase.Filled(nameof(An_array_of_the_query_is_read_as_rows));
 
-        // H2 2.5 has no LATERAL and no CROSS APPLY: the argument of a table function
-        // cannot depend on the row of an outer query.
-        var refused = Assert.Throws<NotSupportedException>(
-            () => db.Topics()
-                .SelectMany(t => db.SystemRange(1, t.ViewCount))
-                .ToList());
+        List<string> values = db.Topics()
+            .Take(1)
+            .SelectMany(_ => db.Unnest(new[] { "a", "b" }))
+            .Select(value => value.Value)
+            .ToList();
 
-        Assert.Contains("LATERAL", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(["a", "b"], values);
     }
 
     [Fact]

@@ -32,7 +32,7 @@ public class H2SharpProviderTests
     }
 
     private static DataConnection Open(string name)
-        => H2SharpTools.CreateDataConnection($"jdbc:h2:mem:{name}");
+        => H2SharpTools.CreateDataConnection($"Data Source={name};Storage=Memory");
 
     [Fact]
     public async Task A_query_goes_through_the_provider_and_the_engine()

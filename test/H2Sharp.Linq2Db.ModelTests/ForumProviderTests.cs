@@ -123,13 +123,13 @@ public class ForumProviderTests
     public void The_tools_hand_out_the_provider_and_its_connections()
     {
         Assert.IsType<H2SharpProvider>(H2SharpTools.GetDataProvider());
-        Assert.IsType<H2SharpProvider>(H2SharpTools.GetDataProvider(H2SharpVersion.v2_5, "jdbc:h2:mem:tools"));
+        Assert.IsType<H2SharpProvider>(H2SharpTools.GetDataProvider(H2SharpVersion.v2_5, "Data Source=tools;Storage=Memory"));
 
-        using var byString = H2SharpTools.CreateDataConnection("jdbc:h2:mem:tools_string");
+        using var byString = H2SharpTools.CreateDataConnection("Data Source=tools_string;Storage=Memory");
         Assert.NotNull(byString);
 
         using var opened = ForumDatabase.Open(nameof(The_tools_hand_out_the_provider_and_its_connections));
-        using var connection = new H2Sharp.Data.H2Connection("jdbc:h2:mem:tools_connection");
+        using var connection = new H2Sharp.Data.H2Connection("Data Source=tools_connection;Storage=Memory");
         connection.Open();
         using var byConnection = H2SharpTools.CreateDataConnection(connection);
         Assert.NotNull(byConnection);
@@ -140,14 +140,13 @@ public class ForumProviderTests
     }
 
     [Fact]
-    public void The_connection_string_names_the_same_database()
+    public void The_connection_string_is_the_classic_ado_one()
     {
-        Assert.Equal(string.Empty, H2SharpConnectionString.ToUrl(null));
-        Assert.Equal("jdbc:h2:mem:tools", H2SharpConnectionString.ToUrl("jdbc:h2:mem:tools"));
-        Assert.Equal("jdbc:h2:mem:tools", H2SharpConnectionString.ToUrl("Data Source=mem:tools"));
-        Assert.Equal(
-            "jdbc:h2:mem:tools;PASSWORD=secret",
-            H2SharpConnectionString.ToUrl("Data Source=mem:tools;Password=secret"));
+        using var db = H2SharpTools.CreateDataConnection("Data Source=tools;Storage=Memory");
+
+        Assert.Equal(1, db.Execute<int>("SELECT 1"));
+        using var jdbc = new H2Sharp.Data.H2Connection("jdbc:h2:mem:tools");
+        _ = Assert.Throws<ArgumentException>(jdbc.Open);
     }
 
     [Fact]

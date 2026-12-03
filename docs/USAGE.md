@@ -23,7 +23,7 @@ does not work yet.
 using LinqToDB;
 using LinqToDB.DataProvider.H2Sharp;
 
-await using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:quickstart");
+await using var db = H2SharpTools.CreateDataConnection("Data Source=quickstart;Storage=Memory");
 
 await db.ExecuteAsync("""
     CREATE TABLE "Blogs" (
@@ -55,20 +55,25 @@ public class Blog
 }
 ```
 
-The database is an in-memory one, so it is gone when the connection is closed. A file database
-is named the way H2 names it — `jdbc:h2:./data/mydb` — and a session does not open a file database yet, so
-for now only the in-memory one works.
+The database is in memory, so it is gone when the connection is closed. A database that outlives
+a connection is a file database: `Data Source=./data/mydb;Storage=File`. `Storage` defaults to
+`File`, so it is worth writing in every connection string.
 
 ## Getting the provider
 
-The provider is built for **.NET 8** and **.NET 10**, and so is the engine under it.
+The provider is built for **.NET 8** and **.NET 10**, and so is the engine under it:
 
-```
-dotnet add package H2Sharp.Linq2Db
+```sh
+dotnet add package H2Sharp.Linq2Db --prerelease
 ```
 
-The provider sits on the engine, and the engine is a sibling checkout while it is not published
-as a package. The path to it is overridden with the `H2SharpProject` property:
+The package depends on the published `H2Sharp` engine package and on `linq2db 6.5.0`. The
+current prerelease is `6.5.3-alpha.3`; the engine is `0.1.44-alpha.2`.
+
+The repository itself builds against the engine's sibling checkout while both are being developed;
+linq2db comes from its released package. The paths are overridden with the `H2SharpProject` and
+`LinqToDbProject` properties: the engine defaults to `../h2sharp`, and `LinqToDbProject` switches
+linq2db to a local checkout:
 
 ```xml
 <ProjectReference Include="..\..\h2sharp\src\H2Sharp\H2Sharp.csproj" />
@@ -76,15 +81,37 @@ as a package. The path to it is overridden with the `H2SharpProject` property:
 
 ## Opening a connection
 
-Three ways, all of them naming the same database.
+Four ways, all of them naming the same database.
 
-**A data connection of your own.** The connection string is the JDBC URL:
+**A data connection of your own.** The connection string is the classic ADO.NET spelling:
 
 ```csharp
 using LinqToDB.DataProvider.H2Sharp;
 
-await using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:mydb");
+await using var db = H2SharpTools.CreateDataConnection("Data Source=mydb;Storage=Memory");
 ```
+
+**An owning data source.** The data source keeps an in-memory database alive between connections
+and applies its extension registrations to every connection it creates:
+
+```csharp
+using H2Sharp.Data;
+
+using var source = new H2DataSourceBuilder("Data Source=mydb;Storage=Memory")
+    .ConfigureExtensions(extensions => extensions.RegisterUdf<int, int>(
+        "DOUBLE_IT", value => value * 2, deterministic: true))
+    .Build();
+
+await using var db = H2SharpTools.CreateDataConnection(source);
+```
+
+`H2SharpTools.CreateDataConnection(source)` uses linq2db's connection factory: every connection
+the data context needs is opened by the same data source, so the in-memory database outlives a
+single connection and the registered functions are available on each one.
+
+A bare `H2Connection` is not an owner of the database and does not share it: the engine's own
+guide makes `H2DataSource` the only correct entry point, and the provider follows that rule by
+keeping one data source per connection string and creating every connection through it.
 
 **A data context.** The provider is asked for by hand and the connection string is given to it:
 
@@ -104,10 +131,27 @@ public class BlogContext : DataContext
 }
 ```
 
-A data context returns its connection to the pool between commands, and an in-memory database
-is gone when the last connection to it is closed. The engine knows neither `DB_CLOSE_DELAY` nor
-a file database yet, so for now a data context has no database to work in: hold a `DataConnection`
-instead, or wait for the engine to grow.
+A data context closes its connection between commands. The connection string is resolved through
+`H2SharpDataSources`, which keeps one data source per database, so an in-memory database lives
+for the lifetime of that data source and is not lost between the context's connections. A file
+database is still the way to make the data survive the process:
+
+```csharp
+using var ctx = new BlogContext("Data Source=./data/blogs;Storage=File");
+```
+
+When you own the data source yourself, give the context its connection factory; then its
+extensions apply to every connection:
+
+```csharp
+using var source = new H2DataSourceBuilder("Data Source=./data/blogs;Storage=File")
+    .ConfigureExtensions(extensions => extensions.RegisterUdf<int, int>(
+        "DOUBLE_IT", value => value * 2, deterministic: true))
+    .Build();
+
+using var ctx = new DataContext(new DataOptions()
+    .UseConnectionFactory(H2SharpTools.GetDataProvider(), _ => source.OpenConnection()));
+```
 
 **By the name of a configuration.** The provider registers itself under the name `H2Sharp`
 when its assembly is loaded, so a connection configured under that name is found:
@@ -118,23 +162,17 @@ var db = new DataConnection("H2Sharp");
 
 ### The connection string
 
-The engine's ADO layer takes a JDBC URL. The .NET world spells the same thing
-`Data Source=mem:mydb`, and both are accepted:
+The connection string is the classic `key=value` spelling the engine's ADO layer takes:
 
 | What is written | What the engine opens |
 |---|---|
-| `jdbc:h2:mem:mydb` | `jdbc:h2:mem:mydb` |
-| `Data Source=mem:mydb` | `jdbc:h2:mem:mydb` |
-| `Data Source=mem:mydb;MODE=PostgreSQL` | `jdbc:h2:mem:mydb;mode=PostgreSQL` |
+| `Data Source=mydb;Storage=Memory` | the in-memory database `mydb` |
+| `Data Source=./data/mydb;Storage=File` | the file database `./data/mydb` |
+| `Data Source=mydb;Storage=Memory;Mode=PostgreSQL` | the same, in PostgreSQL compatibility mode |
 
-The settings a URL carries are the connection string's other keys; the name of a setting is
-written the way the engine writes it. The translation is this provider's, and it is one call if
-you want to see it:
-
-```csharp
-var url = H2SharpConnectionString.ToUrl("Data Source=mem:mydb;MODE=PostgreSQL");
-// jdbc:h2:mem:mydb;mode=PostgreSQL
-```
+`Data Source` names the database, `Storage` selects `Memory` or `File`, and the other keys are
+the engine's settings (`Mode`, `PAGE_SIZE`, `IFEXISTS`, …). A JDBC URL (`jdbc:h2:mem:mydb`) is
+not a connection string here: the engine's ADO layer accepts only the classic form.
 
 ## The data context
 
@@ -198,15 +236,19 @@ The types are H2's, not the ones of some other database:
 | `long` | `bigint` |
 | `float` | `real` |
 | `double` | `double` |
-| `decimal` | `numeric` |
+| `decimal` | `numeric(18,2)`, unless precision and scale are given |
 | `string` | `varchar` |
 | `char` | `char` |
 | `string` (long) | `clob` |
 | `byte[]` | `varbinary` |
 | `Guid` | `uuid` |
 | `DateTime` | `timestamp` |
+| `DateOnly` | `date` |
+| `TimeOnly` | `time` |
 | `DateTimeOffset` | `timestamp with time zone` |
-| `TimeSpan` | `time` |
+| `TimeSpan` | `time`; with `DataType.Interval`, `interval day to second` |
+| `ushort`, `uint`, `ulong` | `integer`, `bigint`, `numeric(20,0)` |
+| `BigInteger` | `numeric`; precision is taken from the column when it is declared |
 | `int[]` | `integer ARRAY` |
 
 The name of an array is the name of the type of its elements and the word `ARRAY` after it —
@@ -222,13 +264,17 @@ The functions of H2 for an array are `H2SharpSpecificExtensions.ArrayAppend`,
 `ArrayCat`, `ArrayContains`, `Cardinality` and `ArrayLength` — they are the functions of
 H2 2.5: `ARRAY_APPEND`, `ARRAY_CAT`, `ARRAY_CONTAINS`, `CARDINALITY` and `ARRAY_LENGTH`.
 
-The engine does not read the type `ARRAY` yet, so a table with such a column cannot be created
-against it — see docs/DIVERGENCES.md.
+The engine reads the type `ARRAY`, creates a table with such a column, and reads array literals
+and functions.
 
 An identity column and a sequence are the two things the engine draws numbers with, and
 the engine reads both now: the DDL `GENERATED BY DEFAULT AS IDENTITY` it takes, the
 `CREATE SEQUENCE` it takes, and the value of a key comes back through `FINAL TABLE` — the
 form the H2 grammar has for it.
+
+An enum is stored as its mapped value when `[MapValue]` is used, and `InsertOrUpdate` is
+written as H2's `MERGE INTO … USING … ON … WHEN MATCHED/NOT MATCHED`. `BulkCopy` supports
+`RowByRow`, `MultipleRows` and the provider-specific fallback.
 
 ## Scaffolding
 
@@ -253,7 +299,7 @@ var scaffolder = new Scaffolder(
     ScaffoldOptions.Default());
 
 var model = scaffolder.LoadDataModel(new DataOptions()
-    .UseConnectionString(H2SharpTools.GetDataProvider(), "jdbc:h2:mem:mydb"));
+    .UseConnectionString(H2SharpTools.GetDataProvider(), "Data Source=mydb;Storage=Memory"));
 
 var files = scaffolder.GenerateCodeModel(model);
 ```
@@ -308,10 +354,55 @@ The calls belong to the database and nowhere else. A call whose arguments are kn
 sent to the database, because there the function may be a different one, or may not be there
 at all.
 
+### XML as text
+
+H2 2.5 has no `XML` data type, but it has the XML construction functions `XMLNODE`, `XMLTEXT`,
+`XMLATTR`, `XMLCOMMENT`, `XMLCDATA` and `XMLSTARTDOC`; they produce text. linq2db reads that
+text into `XDocument` and `XmlDocument`, and a parse function is registered like any other
+.NET function:
+
+```csharp
+using H2Sharp.Data;
+
+using H2Connection connection = new("Data Source=xml;Storage=Memory");
+((IH2Extensions)connection).RegisterUdf<string?, string?>(
+    "XMLPARSE", xml => xml, deterministic: true);
+
+using var db = H2SharpTools.CreateDataConnection(connection);
+
+var document = db.Execute<XDocument>("SELECT XMLPARSE($p)", new DataParameter("p", "<xml/>"));
+var built = db.Execute<string>("SELECT XMLNODE('a', NULL, 'x')");   // <a>x</a>
+```
+
+### Functions and aggregates of your own
+
+A SQL alias of H2 2.5 is Java code stored in the database, and the port does not store
+executable code (D-037). A .NET function, table function or aggregate is registered on the
+connection instead; the SQL call is then an ordinary call:
+
+```csharp
+using H2Sharp.Data;
+using H2Sharp.Data.Extensions;
+using H2Sharp.Values;
+
+using H2Connection connection = new("Data Source=functions;Storage=Memory");
+((IH2Extensions)connection).RegisterAggregate("CUSTOM_AVG", () => new CustomAverage());
+using var db = H2SharpTools.CreateDataConnection(connection);
+
+var rows = await db.GetTable<Row>()
+    .GroupBy(row => row.GroupName)
+    .Select(group => group.CustomAvg(row => row.Value))
+    .ToListAsync();
+```
+
+`CustomAverage` is an `IH2Aggregate` (or `AggregateBase`); the registration happens before
+the connection is opened, and the name is called from SQL like a built-in aggregate.
+
 ## Table functions
 
 H2 has table functions: a function that gives a *table*. The provider offers the range table
-of H2 under `H2SharpTableFunctions`, and it is called in the query like any other method:
+of H2 and `UNNEST` under `H2SharpTableFunctions`, and they are called in the query like any
+other method:
 
 ```csharp
 using LinqToDB.DataProvider.H2Sharp;
@@ -335,20 +426,26 @@ FROM "Rows" "row_1", "SYSTEM_RANGE"(1, 3) "range_1"
 WHERE "range_1"."X" <= CAST("row_1"."Id" AS bigint)
 ```
 
-**The bound of the range cannot depend on the row of an outer table.** H2 2.5 has no
-`LATERAL` and no `CROSS APPLY` — the grammar of H2 2.5 has neither word, and the reference
-refuses both — and the argument of a table function cannot be correlated with the row of
-an outer query either: the correlation of H2 lives in the subqueries of a statement, and the
-arguments of a table function are not one. The rows a query needs per row of a table are cut
-by a condition, as in the example above: the range is asked for its own bounds, and the
-condition says how many of them belong to the row.
+**A table function can read the outer row.** H2 2.5 itself has no `LATERAL` and no
+`CROSS APPLY` — the reference refuses both. The H2Sharp engine reads `LATERAL` as the approved
+deviation D-057, and the provider writes linq2db's `CROSS APPLY`/`OUTER APPLY` as
+`CROSS JOIN LATERAL`/`LEFT JOIN LATERAL … ON 1=1`. That is what lets `UNNEST(row.Values)` and
+registered table UDFs read the row of an outer table:
 
-A query that asks for a bound that depends on the outer row is refused, with a message
-that says why.
+```csharp
+var values = await (from row in db.GetTable<RowWithArray>()
+                    from value in db.Unnest(row.Values)
+                    select value.Value)
+    .ToListAsync();
+```
 
-The port does not read a join yet — not a comma join, not `CROSS JOIN`, not `JOIN … ON` —
-so the rows of the range table do not come back until the engine grows. The statement the
-provider writes is the one H2 2.5 takes; the reference was asked and it takes it.
+`SYSTEM_RANGE` is still resolved only as an ordinary `FROM` item, so its bound cannot read an
+outer row. The rows a query needs per row of a table are cut by a condition, as in the example
+above: the range is asked for its own bounds, and the condition says how many of them belong to
+the row.
+
+The engine reads the comma join, `CROSS JOIN` and `JOIN … ON`, so the range table's rows come
+back as the H2 2.5 statement describes.
 
 ## Window functions
 
@@ -383,8 +480,7 @@ var withPrevious = await db.GetTable<Blog>()
 ```
 
 The window clause is linq2db's; the provider's part is the dialect around it — the identifiers
-in quotes, the parameters named. The port does not read `OVER` yet, so these queries are among
-the ones that wait for the engine to grow.
+in quotes, the parameters named. The engine reads `OVER` and runs the window functions.
 
 ## The catalogue
 
@@ -411,14 +507,12 @@ at all.
 The catalogue's own tables are left out unless that schema is asked for by name.
 
 The keys are read with three questions and matched in the provider — the constraints, the columns
-of every constraint, and the constraint every reference points at. The queries that join the
-tables of the catalogue are SQL of H2 2.5 as well, but they ask the engine for more than the
-separate questions do, and the engine has no `JOIN` yet.
+of every constraint, and the constraint every reference points at. H2 2.5 can answer those with a
+join of the catalogue views too, but the separate questions are enough for the provider and keep
+the catalogue read independent of the join support of the engine.
 
-Two things in the catalogue of the port are not what H2 2.5 has: the name of the catalog is the
-path of the database in the URL, where H2 2.5 gives the name of the database, and the collation
-of a column is empty, where H2 2.5 gives the collation of the database. The port's own test of
-the catalogue compares every column of it with the reference and names both.
+The catalogue names the database the way H2 2.5 does (its short name), and the collation of a
+character column is the database collation.
 
 ## The SQL it generates
 
@@ -448,24 +542,28 @@ Two things to know when a query does not do what it should:
 
 ## What does not work yet
 
-The engine is a port in work, and the provider is written for H2 2.5 rather than for the port
-as it stands. The things that wait for the engine:
+Both suites are green, and there are no `BlockedByPort` tests: every form the tests exercise is
+read by the engine. What remains is of two kinds.
 
-   | What | What happens |
-   |---|---|
-   | `CREATE ALIAS` | `CREATE [*]ALIAS ...` — functions of the database |
-   | `COMMENT ON` | `COMMENT ON TABLE ...` |
-   | foreign keys in DDL | `CONSTRAINT ... FOREIGN KEY ...` |
-   | `OVER` | window functions |
-   | `EXISTS` | `Not ported yet: Parser.readTerm: the keyword function EXISTS is not ported` |
-   | the pipes `\|\|` | `SELECT 'a' [*]\|\| 'b'` — the reference takes it, the port does not read it |
-   | `CURRENT_TIMESTAMP` | `Not ported yet: ExpressionColumn.GetValue: no resolver is set on this expression` |
-   | `= ANY` with a list | `Not ported yet: Parser.parseQuerySelect: aggregate calls outside the select list are not ported` |
-   | `TIME` out of a time span | Works: DataType.Time is passed to ADO.NET as DbType.Time; undeclared TimeSpan values remain intervals |
-   | `DB_CLOSE_DELAY` and a file database | `Not ported yet: Engine.openSession: persistent databases need the file store` — the store itself is in the port and its format is compatible with H2 2.5, but a session does not open a file database; and a pooled connection takes the database with it |
+**Not in H2 2.5.** The provider does not translate PostgreSQL-only features, because H2 has no
+counterpart for them: `jsonb`, `xml` as a separate type, range types, unsigned integer types,
+PostgreSQL composite types, `CREATE AGGREGATE` with a SQL body, PostgreSQL's binary `COPY`, and
+the Npgsql types. They are listed with the reason in [DIVERGENCES.md](DIVERGENCES.md).
 
-The full list, with what each of them costs, is in
-[docs/DIVERGENCES.md](../docs/DIVERGENCES.md).
+Several of those have H2-shaped answers and are supported: XML is text (`XMLNODE`/`XMLTEXT` and
+a registered `XMLPARSE`), `XDocument` and `XmlDocument` are read from it, SQL `ROW` is a value,
+and .NET scalar, table and aggregate functions are registered through `IH2Extensions` and called
+from linq2db.
+
+**Not in the port by design.** `CREATE ALIAS` is Java code stored in the database, and the port
+does not store executable code (D-037 in the engine's
+[APPROVED_DEVIATIONS.md](https://github.com/dimzon/h2sharp/blob/main/docs/APPROVED_DEVIATIONS.md)).
+A function is registered on the connection through the engine's `IH2Extensions.RegisterUdf`, not
+created with SQL.
+
+A memory database lives as long as its data source. `H2SharpDataSources` keeps one data source
+per database named by a connection string, so a data context works with `Storage=Memory` as
+well; use an explicit `H2DataSource` when the context must see registered extensions.
 
 ## Building and testing
 
@@ -476,8 +574,9 @@ dotnet build src/H2Sharp.Linq2Db/H2Sharp.Linq2Db.csproj -c Release
 dotnet test test/H2Sharp.Linq2Db.Tests/H2Sharp.Linq2Db.Tests.csproj -c Release
 ```
 
-The tests come in two runs. The first is what the provider can do; the second is what the
-engine cannot do yet, and every test in it is a defect of the engine:
+The tests come in two runs. The first is what the provider can do; the second is the list of the
+engine's remaining defects, and it is empty: the provider suite passes 104 tests on both
+frameworks, and no test carries `BlockedByPort`.
 
 ```bash
 # green: everything that can pass does pass
@@ -488,7 +587,8 @@ dotnet test test/H2Sharp.Linq2Db.Tests/H2Sharp.Linq2Db.Tests.csproj -c Release -
 ```
 
 The `ModelTests` set asks the provider about a live database — a forum, filled with the same
-rows every run — and it comes in the same two runs:
+rows every run — and it comes in the same two runs. It passes 180 tests on both frameworks, and
+its `BlockedByPort` run is empty as well:
 
 ```bash
 dotnet test test/H2Sharp.Linq2Db.ModelTests/H2Sharp.Linq2Db.ModelTests.csproj -c Release --filter "Category!=BlockedByPort"

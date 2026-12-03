@@ -4,8 +4,11 @@
  */
 using System.Data;
 
+using LinqToDB;
 using LinqToDB.Common;
+using LinqToDB.Data;
 using LinqToDB.Mapping;
+using LinqToDB.SqlQuery;
 
 namespace LinqToDB.DataProvider.H2Sharp;
 
@@ -53,6 +56,22 @@ public class H2SharpMappingSchema : MappingSchema
         // bytes in a VARBINARY column, and the array of small integers is a different thing
         // altogether. The column of a byte array was created as "smallint ARRAY" before.
         SetDataType(typeof(byte[]), DataType.Binary);
+
+        // H2's NUMERIC has scale 0 unless it is declared, so a decimal column written as a
+        // bare "numeric" rounded 1.5 to 2. The .NET decimal has 28-29 significant digits;
+        // 18 integer digits and 2 fractional digits is the H2-shaped default linq2db uses
+        // for a decimal without an explicit precision and scale.
+        SetDataType(typeof(decimal), new SqlDataType(DataType.Decimal, typeof(decimal), precision: 18, scale: 2));
+
+        // H2 2.5 has no unsigned integer types. The values still fit: ushort fits in
+        // INTEGER, uint in BIGINT, and ulong in NUMERIC(20, 0). Without the mappings the
+        // provider wrote them as varchar, because the column type was unknown.
+        SetDataType(typeof(ushort), DataType.Int32);
+        SetDataType(typeof(uint), DataType.Int64);
+        SetDataType(typeof(ulong), new SqlDataType(DataType.Decimal, typeof(ulong), precision: 20, scale: 0));
+        SetConvertExpression<ushort, DataParameter>(value => new DataParameter(null, (int)value, DataType.Int32));
+        SetConvertExpression<uint, DataParameter>(value => new DataParameter(null, (long)value, DataType.Int64));
+        SetConvertExpression<ulong, DataParameter>(value => new DataParameter(null, (decimal)value, DataType.Decimal));
 
         // The engine hands a TIME value over as a TimeSpan, and the model holds a TimeOnly:
         // without the conversion the row cannot be read back.

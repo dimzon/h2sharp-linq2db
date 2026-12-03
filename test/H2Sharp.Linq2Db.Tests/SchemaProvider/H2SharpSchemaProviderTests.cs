@@ -163,4 +163,20 @@ public class H2SharpSchemaProviderTests
 
         Assert.DoesNotContain(schema.Tables, t => t.SchemaName == "INFORMATION_SCHEMA");
     }
+
+    [Fact]
+    public async Task The_catalogue_services_the_requested_parts()
+    {
+        await using var db = H2SharpDatabase.Open(nameof(The_catalogue_services_the_requested_parts));
+
+        await db.ExecuteAsync("CREATE TABLE \"Rows\" (\"Id\" integer NOT NULL)");
+
+        var schema = db.DataProvider.GetSchemaProvider().GetSchema(db, new GetSchemaOptions
+        {
+            GetTables = true,
+            GetProcedures = true,
+        });
+
+        Assert.Contains(schema.Tables, table => table.TableName == "Rows");
+    }
 }

@@ -1,71 +1,211 @@
 # H2Sharp.Linq2Db
 
-The **linq2db** provider for **H2Sharp** — the C# port of H2 Database 2.5.
+[![NuGet](https://img.shields.io/nuget/vpre/H2Sharp.Linq2Db?label=NuGet)](https://www.nuget.org/packages/H2Sharp.Linq2Db)
+[![.NET](https://img.shields.io/badge/.NET-8.0%20%7C%2010.0-512BD4)](https://dotnet.microsoft.com/)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dimzon/h2sharp-linq2db/blob/main/LICENSE)
 
-> **Status: in progress.** The provider generates H2's SQL and the plumbing is in place; the
-> database-level half of it waits for the engine to grow. What is missing, what is the port's
-> work and what is this provider's is listed in
-> [docs/DIVERGENCES.md](docs/DIVERGENCES.md).
+The **linq2db** provider for **H2Sharp** — the C# port of [H2 Database](https://h2database.com/) **2.5**.
 
-The provider is built for **.NET 8** and **.NET 10**; the engine under it has both as well.
+It is a native H2 provider, not a PostgreSQL provider with renamed types: the SQL, the type
+names, the functions and the identifier rules are H2 2.5's. The provider is built for
+**.NET 8** and **.NET 10**, against **linq2db 6.5**.
 
+> **Status: alpha, suites green.** The provider suite passes **104** tests and the model suite
+> passes **180** on `net8.0` and `net10.0`; there are no failures, skips or `BlockedByPort`
+> tests. The provider suite covers all three bulk-copy modes, `MERGE`-based `InsertOrUpdate`,
+> the catalogue, arrays, JSON, XML as text, SQL `ROW`, `UNNEST`/`LATERAL`, and registered .NET
+> scalar, table and aggregate functions.
 
-## What it is
+## Install
 
-A provider for [linq2db](https://github.com/linq2db/linq2db), written from scratch against
-linq2db's public API and against the engine's public API. It is not a port of another provider:
-the dialect, the types, the functions and the identifier quoting are H2's, and they are checked
-against H2's frozen documentation and against the reference engine on the JVM.
+```sh
+dotnet add package H2Sharp.Linq2Db --prerelease
+```
 
-The rules the work follows are in [AGENTS.md](AGENTS.md); where the provider comes from is in
-[UPSTREAM.md](UPSTREAM.md).
+The package depends on the published `H2Sharp` engine and on `linq2db 6.5.0`. The engine package
+is itself a prerelease of the H2 2.5 port; the provider follows the engine's versioning rules.
 
-## Using it
+## Quick start
 
 ```csharp
+using H2Sharp.Data;
 using LinqToDB;
 using LinqToDB.DataProvider.H2Sharp;
 
-await using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:mydb");
+using var source = new H2DataSourceBuilder("Data Source=quickstart;Storage=Memory").Build();
+await using var db = H2SharpTools.CreateDataConnection(source);
 
-var rows = await db.GetTable<Row>()
-    .Where(r => r.Price > 10m)
-    .OrderBy(r => r.Id)
+await db.ExecuteAsync("""
+    CREATE TABLE "Blogs" (
+        "Id" integer NOT NULL,
+        "Name" varchar(100) NOT NULL,
+        "Created" timestamp NOT NULL,
+        CONSTRAINT "PK_Blogs" PRIMARY KEY ("Id")
+    )
+    """);
+
+await db.InsertAsync(new Blog { Id = 1, Name = "Foo", Created = DateTime.UtcNow });
+
+var blogs = await db.GetTable<Blog>()
+    .Where(b => b.Name.StartsWith("F"))
+    .OrderBy(b => b.Id)
+    .ToListAsync();
+
+[Table("Blogs")]
+public class Blog
+{
+    [Column("Id", IsPrimaryKey = true)]
+    public int Id { get; set; }
+
+    [Column("Name")]
+    public string Name { get; set; } = "";
+
+    [Column("Created")]
+    public DateTime Created { get; set; }
+}
+```
+
+The `H2DataSource` owns the database. It creates the connection (or every connection a data
+context needs), keeps an in-memory database alive for its lifetime, and applies its extension
+registrations to each connection. A caller that has only a connection string can pass it to
+`CreateDataConnection`; the provider resolves it through `H2SharpDataSources`, which keeps one
+data source per database.
+
+The connection string is the classic ADO.NET `key=value` spelling. `Data Source` names the
+database, `Storage` selects `Memory` or `File`, and `Mode` and the other keys are the engine's
+settings. A JDBC URL is not a connection string.
+
+```csharp
+// A file database survives the process; one data source owns one file.
+await using var file = H2SharpTools.CreateDataConnection("Data Source=./data/app;Storage=File");
+
+// A DataContext takes its connections from the same data source as the string.
+using var ctx = new BlogContext("Data Source=quickstart;Storage=Memory");
+```
+
+## What works
+
+| Area | What the provider covers |
+|---|---|
+| Queries | `SELECT`, `WHERE`, `ORDER BY`, `GROUP BY`, `HAVING`, `DISTINCT`, `LIMIT`/`OFFSET` |
+| Joins | comma, `INNER`, `LEFT`, `RIGHT`, `CROSS`, `ON`, `USING` |
+| Subqueries | `EXISTS`, `IN`, `IN (SELECT …)`, derived tables, CTEs |
+| Set operations | `UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT` |
+| Window functions | `ROW_NUMBER`, ranks, `LAG`/`LEAD`, `FIRST_VALUE`, `NTH_VALUE`, `NTILE`, `FILTER` |
+| DML | `INSERT`, `UPDATE`, `DELETE`, identity keys through `FINAL TABLE`, sequences |
+| Upsert | `InsertOrUpdate` as H2 `MERGE INTO … USING … ON … WHEN MATCHED/NOT MATCHED` |
+| Bulk copy | `RowByRow`, `MultipleRows` and the provider-specific fallback |
+| Types | `varchar`, `char`, `numeric`, `varbinary`, `uuid`, `json`, `clob`, `blob`, `timestamp`, `time`, `boolean`, integers, reals, `date`, `time`, `timestamp with time zone`, `interval` |
+| Arrays | `integer ARRAY`, array literals, `ARRAY_CONTAINS`, `ARRAY_CAT`, `ARRAY_LENGTH`, `CARDINALITY`, `=` |
+| JSON | H2 `JSON` columns; canonical documents are read back |
+| XML | H2 XML construction functions and text-backed `XDocument`/`XmlDocument` |
+| Row values | SQL `ROW` values |
+| Table functions | `SYSTEM_RANGE`, `UNNEST`, and registered .NET table functions |
+| Catalogue | tables, columns, types, identity, comments, primary and foreign keys |
+| Extensions | registered .NET scalar functions, table functions and aggregates |
+| Lifetime | one `H2DataSource` per database; memory databases live for the source's lifetime and file databases have one owner |
+
+The provider declares H2 2.5's capabilities, not the engine's current ones. Where the engine has
+not caught up, the gap is recorded in [DIVERGENCES.md](https://github.com/dimzon/h2sharp-linq2db/blob/main/docs/DIVERGENCES.md).
+
+## H2 functions and types
+
+H2's built-in functions are available through `H2SharpSpecificExtensions`:
+
+```csharp
+var names = await db.GetTable<Blog>()
+    .Where(b => H2SharpSpecificExtensions.ILike(b.Name, "f%"))
+    .Select(b => H2SharpSpecificExtensions.Upper(b.Name))
     .ToListAsync();
 ```
 
-The connection string is the JDBC URL. The ADO.NET spelling works too — `Data Source=mem:mydb`
-names the same database and is translated — and the settings a URL carries (`MODE=PostgreSQL` and
-the like) are the connection string's other keys.
+Arrays and table functions are first-class:
 
-**[docs/USAGE.md](docs/USAGE.md) is the guide**: connecting, a data context, mapping, the
-functions of H2, the table functions of H2, window functions, scaffolding, reading the
-catalogue, the SQL the provider generates, and what does not work yet.
+```csharp
+// UNNEST over the array of every outer row (H2Sharp LATERAL, D-057).
+var values = await (from row in db.GetTable<RowWithArray>()
+                    from value in db.Unnest(row.Values)
+                    select value.Value)
+    .ToListAsync();
 
+// SYSTEM_RANGE gives one row per number.
+var page = await (from blog in db.GetTable<Blog>()
+                  from number in db.SystemRange(1, 3)
+                  where number.X <= blog.Id
+                  select new { blog.Name, number.X })
+    .ToListAsync();
+```
 
-## What it generates
+XML is text in H2 2.5. The H2 construction functions produce it, and a registered `XMLPARSE`
+function plus linq2db's converters read it into `XDocument`/`XmlDocument`:
 
-| | |
-|---|---|
-| Identifiers | always quoted, the way H2 documents it: an unquoted identifier folds to upper case and a quoted one does not |
-| Types | H2's own: `varchar`, `char`, `numeric`, `varbinary`, `uuid`, `json`, `clob`, `blob`, `timestamp`, `time`, `boolean`, `smallint`, `integer`, `bigint`, `real`, `double` |
-| Paging | `LIMIT n` / `OFFSET n` |
-| Concatenation | `CONCAT(a, b)` — the function H2 2.5 has |
-| Parameters | named `@name`, which the engine rewrites into `?` before the statement is parsed |
-| Table alias | without the `AS`: `FROM "Rows" "r"` — the grammar allows both spellings ("[ [ AS ] newTableAlias ]"), and the bare one is the shorter |
+```csharp
+using H2Sharp.Data;
 
-The capabilities the provider declares are H2 2.5's, not the engine's current ones: a provider that
-declared the engine's abilities would be describing a database that does not exist.
+using H2Connection connection = new("Data Source=xml;Storage=Memory");
+((IH2Extensions)connection).RegisterUdf<string?, string?>(
+    "XMLPARSE", xml => xml, deterministic: true);
 
-## The engine
+using var db = H2SharpTools.CreateDataConnection(connection);
 
-The provider talks to **H2Sharp**, a sibling checkout (`../h2sharp`); the path is overridden with
-the `H2SharpProject` property. The engine is dual-licensed under the MPL 2.0 and the EPL 1.0.
+var document = db.Execute<XDocument>("SELECT XMLPARSE($p)", new DataParameter("p", "<xml/>"));
+var element  = db.Execute<string>("SELECT XMLNODE('a', NULL, 'x')"); // <a>x</a>
+```
 
-The engine is at <https://github.com/dimzon/h2sharp>, and the other provider of it, the Entity
-Framework Core one, is at <https://github.com/dimzon/h2sharp-efcore>.
+## .NET functions and aggregates
 
+H2 2.5's SQL aliases are Java classes stored in the database; the C# port does not store
+executable code (D-037). Its extension API registers .NET functions on the connection instead:
 
-## Licensing
+```csharp
+using H2Sharp.Data;
+using H2Sharp.Data.Extensions;
+using H2Sharp.Values;
 
-MIT; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+using H2Connection connection = new("Data Source=functions;Storage=Memory");
+((IH2Extensions)connection).RegisterAggregate("CUSTOM_AVG", () => new CustomAverage());
+using var db = H2SharpTools.CreateDataConnection(connection);
+
+var rows = await db.GetTable<Row>()
+    .GroupBy(row => row.GroupName)
+    .Select(group => group.CustomAvg(row => row.Value))
+    .ToListAsync();
+```
+
+`CustomAverage` implements `IH2Aggregate` / `AggregateBase`; scalar functions use
+`RegisterUdf`, and table-valued functions use `RegisterTableUdf`. The SQL names are then called
+like ordinary built-ins.
+
+## Documentation
+
+- [docs/USAGE.md](https://github.com/dimzon/h2sharp-linq2db/blob/main/docs/USAGE.md) — the guide: connections, mapping, functions, table functions, window functions, scaffolding, catalogue, generated SQL, limitations.
+- [docs/DIVERGENCES.md](https://github.com/dimzon/h2sharp-linq2db/blob/main/docs/DIVERGENCES.md) — what differs from PostgreSQL, what is still missing in the port, and which upstream tests could be restored.
+- [docs/DIALECT.md](https://github.com/dimzon/h2sharp-linq2db/blob/main/docs/DIALECT.md) — the H2 SQL the provider writes.
+- [UPSTREAM.md](https://github.com/dimzon/h2sharp-linq2db/blob/main/UPSTREAM.md) — where the provider comes from.
+- [AGENTS.md](https://github.com/dimzon/h2sharp-linq2db/blob/main/AGENTS.md) — the rules the port follows.
+
+## Building and testing
+
+The repository builds against the engine's sibling checkout and the released linq2db package:
+
+```sh
+dotnet build src/H2Sharp.Linq2Db/H2Sharp.Linq2Db.csproj -c Release
+dotnet test test/H2Sharp.Linq2Db.Tests/H2Sharp.Linq2Db.Tests.csproj -c Release
+dotnet test test/H2Sharp.Linq2Db.ModelTests/H2Sharp.Linq2Db.ModelTests.csproj -c Release
+```
+
+`H2SharpProject` points at a different engine checkout; `LinqToDbProject` switches linq2db
+from the released package to a local source checkout. The model suite measures the provider's
+coverage; the current result is **1069 / 1227 lines (87.12 %)**.
+
+## Related projects
+
+- **H2Sharp** — the C# port of H2 2.5: <https://github.com/dimzon/h2sharp>
+- **H2Sharp.EntityFrameworkCore** — the EF Core provider: <https://github.com/dimzon/h2sharp-efcore>
+- **linq2db** — the ORM this provider plugs into: <https://github.com/linq2db/linq2db>
+
+## License
+
+MIT; see [LICENSE](https://github.com/dimzon/h2sharp-linq2db/blob/main/LICENSE) and
+[NOTICE.md](https://github.com/dimzon/h2sharp-linq2db/blob/main/NOTICE.md). The engine is
+dual-licensed under the MPL 2.0 and the EPL 1.0.

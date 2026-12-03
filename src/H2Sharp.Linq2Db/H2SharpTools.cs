@@ -5,6 +5,8 @@
 using System.Data.Common;
 using System.Reflection;
 
+using H2Sharp.Data;
+
 using LinqToDB.Data;
 using LinqToDB.DataProvider;
 
@@ -19,7 +21,7 @@ public static class H2SharpTools
     ///     The provider.
     /// </summary>
     /// <param name="version">The H2 version to generate SQL for.</param>
-    /// <param name="connectionString">A JDBC URL, or an ADO.NET connection string.</param>
+    /// <param name="connectionString">A classic ADO.NET connection string.</param>
     /// <param name="connection">An open connection to use instead of a connection string.</param>
     /// <param name="transaction">A transaction to run the commands in.</param>
     public static IDataProvider GetDataProvider(
@@ -37,6 +39,24 @@ public static class H2SharpTools
         H2SharpVersion version = H2SharpVersion.AutoDetect)
         => new(new DataOptions()
             .UseConnectionString(GetDataProvider(version, connectionString), connectionString));
+
+    /// <summary>
+    ///     A data connection over an owning data source.
+    /// </summary>
+    /// <remarks>
+    ///     The data source owns the database and creates a connection for every one the data
+    ///     connection needs. An in-memory database therefore lives as long as the data source,
+    ///     not as long as one connection, and the data source's extension registrations apply
+    ///     to every connection.
+    /// </remarks>
+    public static DataConnection CreateDataConnection(
+        H2DataSource dataSource,
+        H2SharpVersion version = H2SharpVersion.AutoDetect)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        return new(new DataOptions()
+            .UseConnectionFactory(GetDataProvider(version), _ => dataSource.OpenConnection()));
+    }
 
     /// <summary>
     ///     A data connection over an open connection.

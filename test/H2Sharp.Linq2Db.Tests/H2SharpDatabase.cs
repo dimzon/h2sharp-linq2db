@@ -24,5 +24,5 @@ internal static class H2SharpDatabase
     ///     Opens a database that belongs to the test alone.
     /// </summary>
     public static DataConnection Open(string name)
-        => H2SharpTools.CreateDataConnection($"jdbc:h2:mem:{name}");
+        => H2SharpTools.CreateDataConnection($"Data Source={name};Storage=Memory");
 }

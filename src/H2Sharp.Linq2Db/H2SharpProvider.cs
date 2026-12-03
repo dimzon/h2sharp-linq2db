@@ -83,7 +83,7 @@ public class H2SharpProvider : DataProviderBase
 
     /// <inheritdoc />
     protected override DbConnection CreateConnectionInternal(string connectionString)
-        => new H2Connection(H2SharpConnectionString.ToUrl(connectionString));
+        => H2SharpDataSources.GetOrCreate(connectionString).OpenConnection();
 
     /// <inheritdoc />
     public override ISqlBuilder CreateSqlBuilder(MappingSchema mappingSchema, DataOptions dataOptions)

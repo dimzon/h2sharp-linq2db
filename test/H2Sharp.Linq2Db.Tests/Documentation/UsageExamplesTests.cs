@@ -52,7 +52,7 @@ public class UsageExamplesTests
     [Fact]
     public async Task The_quick_start_works()
     {
-        await using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:quickstart");
+        await using var db = H2SharpTools.CreateDataConnection("Data Source=quickstart;Storage=Memory");
 
         await db.ExecuteAsync("""
             CREATE TABLE "Blogs" (
@@ -74,14 +74,12 @@ public class UsageExamplesTests
     }
 
     [Fact]
-    [Trait("Category", "BlockedByPort")]
     public void A_data_context_works_the_same_way()
     {
-        // A data context returns its connection to the pool between commands, and an in-memory
-        // database is gone when the last connection to it is closed. The port knows neither
-        // DB_CLOSE_DELAY nor a file store yet, so there is no database that outlives a pooled
-        // connection -- and this is what a data context has.
-        using var ctx = new BlogContext("jdbc:h2:mem:datacontext");
+        // The provider keeps one data source per connection string, so the database lives as
+        // long as that data source and a data context can use an in-memory database too.
+        using var ctx = new BlogContext(
+            $"Data Source={nameof(A_data_context_works_the_same_way)};Storage=Memory");
 
         ctx.Execute("""
             CREATE TABLE "Blogs" (
@@ -97,19 +95,10 @@ public class UsageExamplesTests
         Assert.Equal("Foo", ctx.Blogs.Single(b => b.Name.StartsWith("F")).Name);
     }
 
-    [Theory]
-    [InlineData("jdbc:h2:mem:mydb", "jdbc:h2:mem:mydb")]
-    [InlineData("Data Source=mem:mydb", "jdbc:h2:mem:mydb")]
-    [InlineData("Data Source=mem:mydb;MODE=PostgreSQL", "jdbc:h2:mem:mydb;mode=PostgreSQL")]
-    public void A_connection_string_becomes_a_url(string connectionString, string url)
-    {
-        Assert.Equal(url, H2SharpConnectionString.ToUrl(connectionString));
-    }
-
     [Fact]
     public async Task A_transaction_holds_and_rolls_back()
     {
-        await using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:transaction");
+        await using var db = H2SharpTools.CreateDataConnection("Data Source=transaction;Storage=Memory");
 
         await db.ExecuteAsync("""
             CREATE TABLE "Blogs" (
@@ -140,7 +129,7 @@ public class UsageExamplesTests
     [Fact]
     public void The_last_statement_is_on_the_connection()
     {
-        using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:lastquery");
+        using var db = H2SharpTools.CreateDataConnection("Data Source=lastquery;Storage=Memory");
 
         db.Execute("""
             CREATE TABLE "Blogs" (
@@ -159,7 +148,7 @@ public class UsageExamplesTests
     [Fact]
     public async Task A_function_of_H2_is_called_in_the_database()
     {
-        await using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:functions");
+        await using var db = H2SharpTools.CreateDataConnection("Data Source=functions;Storage=Memory");
 
         await db.ExecuteAsync("""
             CREATE TABLE "Blogs" (
@@ -194,7 +183,7 @@ public class UsageExamplesTests
     [Fact]
     public async Task A_text_matches_a_pattern_ignoring_the_case()
     {
-        await using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:ilike");
+        await using var db = H2SharpTools.CreateDataConnection("Data Source=ilike;Storage=Memory");
 
         await db.ExecuteAsync("""
             CREATE TABLE "Blogs" (
@@ -220,7 +209,7 @@ public class UsageExamplesTests
     [Fact]
     public void The_unit_of_a_date_function_is_written_out()
     {
-        using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:dateadd");
+        using var db = H2SharpTools.CreateDataConnection("Data Source=dateadd;Storage=Memory");
 
         db.Execute("""
             CREATE TABLE "Blogs" (
@@ -242,7 +231,7 @@ public class UsageExamplesTests
     [Fact]
     public void A_window_function_runs_in_the_database()
     {
-        using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:windowrun");
+        using var db = H2SharpTools.CreateDataConnection("Data Source=windowrun;Storage=Memory");
 
         db.Execute("""
             CREATE TABLE "Blogs" (
@@ -271,7 +260,7 @@ public class UsageExamplesTests
     [Fact]
     public void The_catalogue_is_read()
     {
-        using var db = H2SharpTools.CreateDataConnection("jdbc:h2:mem:catalogue");
+        using var db = H2SharpTools.CreateDataConnection("Data Source=catalogue;Storage=Memory");
 
         db.Execute("""
             CREATE TABLE "Blogs" (

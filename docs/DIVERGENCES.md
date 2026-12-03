@@ -18,103 +18,90 @@
 
 | Что | Состояние |
 |---|---|
-| Провайдер собирается | да, против релизного `linq2db 6.5.0` |
-| Публичный API | `H2SharpTools.GetDataProvider`, `CreateDataConnection`, `H2SharpProvider`, `H2SharpVersion` |
+| Провайдер собирается | да, против релизного `linq2db 6.5.0`; `LinqToDbProject` переключает на локальную копию |
+| Публичный API | `H2SharpTools.GetDataProvider`, `CreateDataConnection`, `H2SharpProvider`, `H2SharpVersion`, `H2SharpOptions`, `H2SharpDataSources` |
+| Строка подключения | классический ADO.NET `key=value`; JDBC URL не принимается |
 | Генерация SQL | кавычки имён, типы H2, `LIMIT`/`OFFSET` с числом-параметром, конкатенация через `CONCAT` |
 | Флаги возможностей | по H2 2.5, а не по текущему порту |
-| Схемный провайдер | читает `INFORMATION_SCHEMA` по H2 2.5; **каталог в порте есть** — таблицы, колонки, первичные и внешние ключи читаются (см. ниже) |
-| Перевод членов | даты (`EXTRACT`, `DATEADD`), математика, строки (`LOCATE`) — написаны |
-| Запрос, вставка, фильтр с параметром, порядок | работают против движка |
+| Схемный провайдер | читает `INFORMATION_SCHEMA` по H2 2.5: таблицы, колонки, ключи, ссылки, подпрограммы |
+| Перевод членов | даты (`EXTRACT`, `DATEADD`), математика, строки (`LOCATE`), массивы, битовые операции |
+| Набор провайдера | **104 из 104** на `net8.0` и `net10.0`; `BlockedByPort` — 0 |
+| Набор `ModelTests` | **180 из 180** на `net8.0` и `net10.0`; `BlockedByPort` — 0 |
 
-Набор провайдера: **68 зелёных, 10 красных** на `net8.0` и `net10.0` — против движка с
-`FINAL TABLE`, с последовательностями и с `AS` у псевдонима. Десять красных — дефекты
-порта, перечисленные ниже; до переноса identity-колонок их было пятнадцать, и identity DDL
-был среди них. Движок с тех пор закрыл ещё пять: DDL identity-столбца, значение identity
-обратно (через `FINAL TABLE`), последовательности, `AS` у псевдонима таблицы и производную
-таблицу.
+Оба набора зелёные целиком, и ни один тест не помечен `BlockedByPort`: формы, которые Tests и
+ModelTests спрашивают, порт читает. Это не утверждение, что порт закончен, — это утверждение,
+что в проверенном наборе дефектов порта не осталось.
 
-Набор `ModelTests` (`test/H2Sharp.Linq2Db.ModelTests`): **108 зелёных, 5 красных** — все пять
-помечены `BlockedByPort`, и все пять — формы, которые эталон H2 2.5 принимает, а порт пока
-не читает.
+## Что провайдер проверяет на живом движке
+
+| Что | Где проверяется |
+|---|---|
+| `SELECT`, `WHERE`, `ORDER BY`, `GROUP BY`, `HAVING`, `DISTINCT`, `LIMIT`/`OFFSET` | `ForumQueryTests`, `H2SharpProviderTests` |
+| соединения: запятая, `INNER`, `LEFT`, `RIGHT`, `CROSS`, `ON`, `USING` | `ForumSetQueryTests`, `H2SharpProviderTests` |
+| подзапросы, `EXISTS`, `IN`, `IN (SELECT …)`, производные таблицы, CTE | `ForumSetQueryTests`, `ForumQueryTests` |
+| `UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT` | `ForumSetQueryTests` |
+| оконные функции: `ROW_NUMBER`, ранги, `LAG`/`LEAD`, `FIRST_VALUE`, `NTH_VALUE`, `NTILE`, `FILTER (WHERE …)` | `ForumAggregateWindowTests` |
+| `INSERT`, `UPDATE`, `DELETE`, identity-ключ через `FINAL TABLE`, последовательности | `ForumUpdateTests`, `ForumSeedTests`, `H2SharpIdentityTests`, `H2SharpSequenceTests` |
+| типы H2: `varchar`, `char`, `numeric`, `varbinary`, `uuid`, `json`, `clob`, `blob`, `timestamp`, `time`, `boolean`, целые и вещественные | `ForumTypedColumnTests`, `H2SharpTypeRoundTrip`, `H2SharpTypeTests` |
+| произвольная точность (`BigInteger` в `numeric(78,0)`) и беззнаковые значения в широких типах H2 | `H2SharpUpstreamTypeTests` |
+| `DateOnly`, `TimeOnly`, `TimeSpan` как `INTERVAL`, точность/масштаб `decimal` по умолчанию | `H2SharpConformanceTests`, `H2SharpTypeTests` |
+| `NaN`/`Infinity`, большие `CLOB`/`BLOB`, enum по `[MapValue]`, `BulkCopy` (все три режима), `InsertOrUpdate` через `MERGE` | `H2SharpConformanceTests` |
+| выборочные части каталога `GetTables`/`GetProcedures` | `H2SharpSchemaProviderTests` |
+| массивы: DDL `integer ARRAY`, литералы, `ARRAY_CONTAINS`, `ARRAY_CAT`, `ARRAY_LENGTH`, `CARDINALITY`, сравнение `=` | `ForumArrayTests`, `H2SharpTypeTests` |
+| функции H2: строки, даты, математика, битовые операции, агрегаты, `LISTAGG` с `WITHIN GROUP` | `ForumFunctionTests` |
+| `UNNEST` по массиву каждой строки и табличные .NET-функции в `LATERAL` | `H2SharpUnnestTests`, `H2SharpRecordTableFunctionTests` |
+| XML как текст: `XMLPARSE` через зарегистрированную .NET-функцию, функции `XMLNODE`/`XMLTEXT` и чтение в `XDocument`/`XmlDocument` | `H2SharpXmlTests` |
+| SQL `ROW` в форме, которую отдаёт H2 | `H2SharpRowTypeTests` |
+| .NET-агрегат, зарегистрированный через `RegisterAggregate`, рядом со встроенным `AVG` | `H2SharpCustomAggregateTests` |
+| `COMMENT ON`, внешние ключи в DDL, `MERGE`, `SYSTEM_RANGE` | `ForumSchemaTests`, `H2SharpProviderTests` |
+| каталог: таблицы, колонки, типы, identity, комментарии, первичные и внешние ключи | `ForumSchemaTests`, `H2SharpSchemaProviderTests` |
+| память и файл: база, которая живёт дольше соединения (нужна `DataContext`) | `UsageExamplesTests.A_data_context_works_the_same_way` |
+| одно владение базой: один `H2DataSource` на строку подключения, память и расширения живут вместе с ним | `H2SharpDataSourceTests` |
+
+## Что осталось
+
+| Что | Почему |
+|---|---|
+| `CREATE ALIAS` | В H2 2.5 это Java-код, который база хранит и компилирует; порт не хранит исполняемый код (D-037). Функция регистрируется на соединении через `IH2Extensions.RegisterUdf`, а не создаётся SQL-оператором. Тест `A_function_of_java_is_refused_cheerfully` фиксирует отказ с `TODOException`, а не подделывает функцию. |
+| `CREATE AGGREGATE` с телом на SQL | В H2 2.5 агрегат — это класс Java, а не SQL-текст. В H2Sharp обычный .NET-агрегат регистрируется через `RegisterAggregate` и вызывается из linq2db; SQL-тело, как у PostgreSQL, не поддерживается. |
+| типы, которых у H2 2.5 нет | `jsonb`, `xml` как отдельный тип, диапазоны, составные типы PostgreSQL и `tsvector` — их не переносят, потому что у H2 нет их формы. XML при этом работает как текст: `XMLNODE`/`XMLTEXT` и зарегистрированный `XMLPARSE` дают `XDocument`/`XmlDocument`; `ROW` у H2 есть и читается как набор полей. Беззнаковых целых типов у H2 тоже нет, но значения `ushort`/`uint`/`ulong` помещаются в `integer`/`bigint`/`numeric(20,0)`. |
+| массовая загрузка `BinaryCopy` | Это протокол PostgreSQL; у H2 2.5 нет ничего похожего, и в движке нет массовой загрузки. |
 
 ## Что было сломано и как починено
 
 | Симптом | Причина | Починка |
 |---|---|---|
-| `INSERT INTO "Rows" (Id, Name, Price) VALUES (Id, Name, Price)` — значения выходили именами столбцов, и движок отвечал `ExpressionColumn.GetValue: no resolver is set on this expression` | Провайдер не переопределял `Convert`. Базовый `Convert` в linq2db пишет имя **как есть**, потому что префикс параметра — дело каждого провайдера: PostgreSQL пишет `:` , Oracle — `:` , а H2Sharp пишет `$`. Имена столбцов при этом тоже выходили без кавычек, а H2 складывает некавыченное в верхний регистр | `H2SharpSqlBuilder.Convert` переопределён: параметры — `$имя`, все идентификаторы — в кавычках |
+| `INSERT INTO "Rows" (Id, Name, Price) VALUES (Id, Name, Price)` — значения выходили именами столбцов, и движок отвечал `ExpressionColumn.GetValue: no resolver is set on this expression` | Провайдер не переопределял `Convert`. Базовый `Convert` в linq2db пишет имя **как есть**, потому что префикс параметра — дело каждого провайдера: PostgreSQL пишет `:`, Oracle — `:`, а H2Sharp пишет `$`. Имена столбцов при этом тоже выходили без кавычек, а H2 складывает некавыченное в верхний регистр | `H2SharpSqlBuilder.Convert` переопределён: параметры — `$name`, все идентификаторы — в кавычках; ADO-слой переписывает их в `$N` |
+| строка подключения собиралась в URL, которого движок больше не принимает | Провайдер переводил `Data Source=…` в `jdbc:h2:…`; движок перешёл на классический `key=value` и перестал принимать URL | перевод убран: провайдер передаёт строку движку как есть; `H2SharpConnectionString` удалён, тест `The_connection_string_is_the_classic_ado_one` фиксирует обе стороны |
+| `"Id" integer not null  NOT NULL` | nullability писалась и в типе, и атрибутом | только атрибут: `"Id" integer NOT NULL` |
+| `"Text" varchar` — длина терялась | длина не попадала в тип | `"Text" varchar(50)` |
+| `"Money" numeric` — точность терялась | точность и разрядность не попадали в тип | `"Money" numeric(18, 2)` |
+| `DataType.DateTime2` создавал `varchar` | тип не был известен схеме отображений | `timestamp` |
+| `byte[]` создавал `"Bytes" smallint ARRAY` | массив байт был зарегистрирован как массив чисел | `varbinary` |
+| identity-столбец не создавался | в DDL не было identity, и ключу некуда было вернуться | `GENERATED BY DEFAULT AS IDENTITY`, ключ через `FINAL TABLE` |
+| `LIMIT` без числа | формат счётчика не подставлял параметр | `LIMIT $p` — число уходит параметром |
+| `a \|\| b` | у H2 2.5 есть `CONCAT`, а трубы читает не порт, а эталон | `CONCAT(a, b)` |
+| `CHARINDEX(a, b)` | функция SQL Server | `LOCATE(a, b)` — функция H2 2.5 |
+| члены даты не переводились | перевода не было | `EXTRACT(YEAR FROM x)`, `DATEADD(DAY, 1, x)` |
+| `DayOfWeek` отвечал понедельником на вторник | базовый перевод вычитал единицу после `EXTRACT(DOW)`, наследие PostgreSQL | `EXTRACT(DOW FROM x) % 7` из транслятора провайдера |
+| `&`, `\|`, `^`, `<<`, `>>` | инфиксных форм у H2 нет | `BITAND`, `BITOR`, `BITXOR`, `LSHIFT`, `RSHIFT` |
+| `new DateTime(y, m, d)` не переводился | у H2 нет `make_date` | `CAST(CONCAT(y, '-', m, '-', d) AS TIMESTAMP)` / `AS DATE` |
+| `SequenceEqual` не переводился | `ReadOnlySpan` в дереве ронял построитель | `array1 = array2` |
+| `TimeOnly` из `TIME` падал | движок отдаёт `TimeSpan` | `SetConvertExpression<TimeSpan, TimeOnly>` |
+| `BINARY` в каталоге был `Undefined` | имя типа не опознавалось | `"BINARY" => DataType.Binary` |
+| функции массивов писали третий аргумент с типом элемента | H2 принимает только значения | `IgnoreGenericParameters = true` |
+| `decimal` без точности создавал `numeric` с масштабом 0, и `1.5` становилось `2` | H2 `NUMERIC` без объявленного масштаба округляет до целого | `numeric(18,2)` по умолчанию, как у EF-провайдера |
+| `InsertOrUpdate` отвечал `query type is not supported` | SQL builder не переопределял `BuildInsertOrUpdateQuery` | `MERGE INTO … USING … ON … WHEN MATCHED/NOT MATCHED` |
 
 Найдено это было **инструментированной локальной копией ядра linq2db**: в `BasicSqlBuilder` печатается
 выражение-значение вставки, в `DataProviderBase.InitCommand` — сам SQL и параметры. Обе точки
 включаются переменной окружения `LINQ2DB_DEBUG_SQL=1`.
 
-Сама сборка переведена с пакета `linq2db` с nuget.org на локальную копию исходников: пакет
-инструментировать нельзя. Свойство `LinqToDbProject` переопределяет путь, и сборка против
-релизного пакета остаётся возможной.
+Сборка по умолчанию идёт против релизного пакета `linq2db 6.5.0`. Для отладки её можно
+перевести на локальную копию исходников: пакет инструментировать нельзя. Свойство
+`LinqToDbProject` указывает путь к проекту linq2db и включает эту сборку.
 
-## Пробелы порта, из-за которых провайдер пока не проходит запросы
-
-| Чего нет | Симптом | Это |
-|---|---|---|
-| `INFORMATION_SCHEMA` | **читается** (коммит движка `17708ad`): каталог порта отдаёт таблицы, колонки, ключи и ссылки, и провайдер читает их тремя отдельными вопросами, без `JOIN` | — |
-| колонка каталога без коллации | `collation` колонки пуст, а у эталона — collation базы; имя каталога теперь теперь имя базы (коммит движка `87a218a`) | дефект порта |
-| `DB_CLOSE_DELAY` и файловая база | `Not ported yet: Engine.openSession: persistent databases need the file store` — само хранилище в порте есть и формат его совместим с H2 2.5 (проверяет `MvStoreFileCompatTests`), но сессия не открывает файловую базу; и соединение из пула уносит базу с собой | дефект порта |
-| каталог движка из ADO-слоя | `H2Connection.Session` — `internal`, а `Schema.GetAllTablesAndViews` требует `SessionLocal` | дефект порта |
-| `JOIN` | **читается** (коммит движка `49bccfc` «The join reads two tables as one»): `INNER`, `JOIN`, `LEFT`/`RIGHT [OUTER]`, `CROSS`, `NATURAL`, с условием `ON` и списком `USING` | — |
-| соединение в любой форме | ни запятое соединение (`FROM T t, SYSTEM_RANGE(1, 3) r`), ни `CROSS JOIN`, ни `JOIN … ON` не читаются: `ожидалось "statement"` | дефект порта |
-| производная таблица | **читается** (движок перенёс производные таблицы): `FROM (SELECT …) "t1"` принимается | — |
-| `AS` перед алиасом таблицы | **читается** (движок перенёс `AS` у псевдонима): `SELECT a.Id FROM T3 AS a` принимается | — |
-| identity DDL | **читается** (движок перенёс identity-колонки): `CREATE TABLE T1 (Id INT GENERATED BY DEFAULT AS IDENTITY ...)` принимается | — |
-| значение identity обратно | **читается** (движок перенёс `FINAL TABLE`): `SELECT "Id" FROM FINAL TABLE (INSERT INTO ...)` даёт сгенерированный ключ | — |
-| `CREATE SEQUENCE` | **читается** (движок перенёс последовательности): `CREATE SEQUENCE "foo" AS integer ...` принимается | — |
-| `VALUES`-таблица | **читается** (движок перенёс `VALUES` как таблицу): `VALUES (1), (2)` принимается | — |
-| общее табличное выражение | **читается** (движок перенёс `WITH c AS (…)`): принимается | — |
-| `IN (подзапрос)` | `Parser.parseQuerySelect: IN with a subquery is not ported` | дефект порта |
-| `MERGE` | `[*]MERGE INTO T AS t USING U AS u ...` — ожидалось `statement` | дефект порта |
-| оконные функции | **читаются**: COUNT OVER и перенесённые в 0.1.38-alpha.1 (`63af10e`) ROW_NUMBER/ранги/функции значения; A_window_function_runs_in_the_database проходит. FILTER читался с `69d522a` | — |
-| `COMMENT ON` | `COMMENT ON TABLE "Rows" IS ...` — ожидалось `statement` | дефект порта |
-| внешние ключи в DDL | `CONSTRAINT ... FOREIGN KEY (...) REFERENCES ...` — ожидалось `)` | дефект порта |
-| чтение большого объекта | `ValueLob.copyToResult: lob storage is not ported` — контракт ADO у порта уже верный: `GetValue` отдаёт материализованное значение (`string` для `clob`, `byte[]` для `blob`), поток идёт через `GetStream`/`GetTextReader`; не хватает одного шага — `ValueLob.CopyToResult` переносит содержимое LOB в результат, а он не портирован | дефект порта |
-| `TIME` из `TimeSpan` | **исправлен провайдер**: SetParameter теперь вызывает стандартный SetParameterType, поэтому DataType.Time передаётся как DbType.Time. TimeOnly также принимается движком как TIME. Необъявленный TimeSpan остаётся INTERVAL | — |
-| два параметра в выражении | `SELECT ? [*]+ ?` — ожидалось `statement` | дефект порта |
-| `LIMIT` с параметром | **читается** (движок перенёс счётчики `LIMIT` как выражения и считает их в момент выполнения): `LIMIT $p` принимается, и эталон на JVM отвечает тем же | — |
-| удвоенная кавычка в имени | `Tokenizer.ReadQuotedIdentifier` не читает `""` внутри имени | дефект порта |
-| `CREATE SEQUENCE` (в DDL провайдера) | **читается** (движок перенёс последовательности): `CREATE SEQUENCE "SequenceRows_Id"` принимается | — |
-| `CREATE ALIAS` (функции) | `CREATE [*]ALIAS "PARAM_FN" AS $$ ... $$` — ожидалось `TABLE` | дефект порта |
-| `DB_CLOSE_DELAY` и файловая база | `Not ported yet: Engine.openSession: persistent databases need the file store` — само хранилище в порте есть и формат его совместим с H2 2.5 (проверяет `MvStoreFileCompatTests`), но сессия не открывает файловую базу; и соединение из пула уносит базу с собой | дефект порта |
-| `EXISTS` | **читается** (коммит движка «Ask subqueries whether a row exists» `d86b2e1`): `Any`/`All` и коррелированные подзапросы отвечают | — |
-| трубы `\|\|` | `SELECT 'a' [*]\|\| 'b'` — ожидалось `statement`; эталон отвечает `ab` | дефект порта |
-| `CURRENT_TIMESTAMP` | **читается** (коммит движка `f724a3c`): движок читает `CURRENT_DATE`, `CURRENT_TIME`, `LOCALTIME`, `CURRENT_TIMESTAMP` и `LOCALTIMESTAMP` (а также `CURDATE`, `CURTIME` и `NOW`) | — |
-| трубы `\|\|` | **читаются** (коммит движка «Arrays end to end»): `'a' || 'b'` принимается | — |
-| массивы: DDL, литералы, функции, `UNNEST` | **читаются** (коммит движка «Arrays end to end» `f24e67e`): `integer ARRAY`, `ARRAY[...]`, `ARRAY_CONTAINS`, `ARRAY_CAT`, `ARRAY_LENGTH`, `CARDINALITY`, `UNNEST(...) WITH ORDINALITY`, `= ANY` через подзапрос принимаются | — |
-| `ENUM` со строками | **читается** (коммит движка `56787de`): `ENUM('Guest','Member')` принимается, значения — строки, порядок перечисления | — |
-| `INTERSECT`/`EXCEPT` | **читаются** (коммит движка «Port set operations» `69d522a`): `INTERSECT` и `EXCEPT` отвечают строками | — |
-| `LISTAGG` с `WITHIN GROUP` | **читается** (коммит движка `69d522a`): `WITHIN GROUP (ORDER BY ...)` отвечает | — |
-| `FILTER (WHERE ...)` | **читается** (коммит движка `69d522a`): у агрегата условие применяется | — |
-| `= ANY` с параметром | **читается** (движок `dc67fbc`): `= ANY($ids)` с параметром-массивом отвечает строками | — |
-| чтение `JSON` | **читается**: колонка `JSON` хранит документ; H2 хранит его канонически (`{"a":1}`) | — |
-| `ENUM` | **читается** (коммит движка `56787de`): значения — строки, дубли запрещены, порядок перечисления; провайдеры держат енумы в числовых колонках и на тип `ENUM` не переходят | — |
-| `TIME WITH TIME ZONE` и `INTERVAL` в DDL | `ожидалось ")"`: эталон оба типа читает (`TIME WITH TIME ZONE`, `INTERVAL YEAR`) | дефект порта (та же семья, что dimzon/h2sharp#14 — типы в DDL) |
-
-## Что схемный провайдер делает и почему
-
-### TIME-параметр: исправление провайдера (`6.5.3-alpha.1`, dimzon/h2sharp#41)
-
-`H2SharpProvider.SetParameter` устанавливал только имя и значение, пропуская
-`DataProviderBase.SetParameterType`. В результате объявленный `DataType.Time`
-не попадал в `H2Parameter.DbType`, а TimeSpan без `DbType.Time` закономерно
-становился интервалом. Вызов стандартного SetParameterType восстановлен;
-это дефект провайдера, а не конверсии TIME в движке.
-
-`A_time_comes_back_as_it_went_in` проходит, trait BlockedByPort снят с
-исправлением. Порт уже поддерживал TimeOnly и TimeSpan с DbType.Time; матрица
-соответствий сверена в движке с JDBC LocalTime/Duration. Необъявленная
-длительность не превращается автоматически во время суток.
-
-Исправление и снятие трейта вошли в `4457ef4`. Проверено: модульные тесты
-с Category!=BlockedByPort **75/75** в Release на net8.0/net10.0; ModelTests
-**173/173** с тем же фильтром на net10.0, включая TimeOnly в TypedRow.
-Оставшиеся два модульных BlockedByPort-теста падают на каждом TFM и не
-связаны с TIME.
+## Каталог
 
 `GetSchemaProvider()` у linq2db — обязательный член, и его нельзя не реализовать. Каталог H2
 (`INFORMATION_SCHEMA`) — единственный каталог, который у H2 2.5 есть, и провайдер читает его так,
@@ -132,11 +119,10 @@
 таблицы с комментариями, колонки с типами и размерами, `IS_IDENTITY = YES` у identity-колонки,
 первичные ключи и ссылки (`Children.ParentId` → `Parents.Id`).
 
-Каталог порт читает (коммит движка `17708ad`), и провайдер читает его тремя отдельными
-вопросами, без `JOIN`. Схемные тесты стоят красными по другим причинам — `COMMENT ON` и
-внешние ключи в DDL, — и помечены `BlockedByPort`: это единственный сигнал, что порт до сих пор
-не догнал H2. Пустой ответ провайдер не даёт — пустая схема была бы утверждением о базе, а здесь
-это утверждение о порте.
+Порт читает каталог (коммит движка `17708ad`), и провайдер читает его тремя отдельными
+вопросами, без `JOIN`: так каталог не зависит от того, какие формы соединений читает движок.
+Схемные тесты зелёные, включая комментарии и внешние ключи. Пустой ответ провайдер не даёт —
+пустая схема была бы утверждением о базе, а не о порте.
 
 Тот же каталог нужен EF-провайдеру для скаффолдинга, поэтому его появление в порте закрывает
 сразу два пробела.
@@ -145,7 +131,7 @@
 
 | Что | Симптом | Где |
 |---|---|---|
-| анонимный объект с массивом | `db.Query(sql, new { ids = new[] {1,2,3} })` не добавляет параметр в команду (`Command.Parameters.Count == 0`), SQL остаётся с `$ids`, и движок отвечает «variables (@name) are not ported». Надо передавать `new DataParameter("ids", ...)` | дефект провайдера (механизм анонимок linq2db, не движок): см. `ForumPortGapTests` |
+| анонимный объект с массивом | `db.Query(sql, new { ids = new[] {1,2,3} })` не добавляет параметр в команду (`Command.Parameters.Count == 0`), SQL остаётся с `$ids`, и движок отвечает «variables (@name) are not ported». Надо передавать `new DataParameter("ids", ...)` | механизм анонимок linq2db, не движок: см. `ForumReferenceFormTests` |
 
 Остальное в провайдере работает: запрос, вставка, фильтр с параметром и порядок — все идут
 через linq2db в движок и возвращают то, что положили.
@@ -174,7 +160,6 @@
 | битовые операции | `&`, `\|`, `^`, `<<`, `>>` писались инфиксами, которых у H2 нет: порт отвечал `ожидалось "statement"` | `BITAND`, `BITOR`, `BITXOR`, `LSHIFT`, `RSHIFT` — функции H2 2.5, по одной на тип операндов |
 | построение даты | `new DateTime(y, m, d)` не переводился (у H2 нет `make_date`), а в проекции молча считался клиентом | `CAST(CONCAT(y, '-', m, '-', d) AS TIMESTAMP)` (и `AS DATE` для `DateOnly`): литерал читается так же; в предикате перевод обязателен |
 | сравнение массивов целиком | `SequenceEqual` не переводился: `ReadOnlySpan` в дереве ронял построитель выражений | `array1 = array2` — H2 сравнивает массивы обычным `=`; перевод добавлен рядом с `Contains` |
-| дублирование пароля | `ToUrl("Data Source=mem:x;Password=p")` давал `...;PASSWORD=p;Password=p`: имя с паролем дописывалось дважды | имя, пользователь и пароль не считаются настройками, как и в самом движке |
 | `TimeOnly` из `TIME` | чтение колонки `TIME` падало: движок отдаёт `TimeSpan`, а модель держит `TimeOnly`, и конверсии не было | `SetConvertExpression<TimeSpan, TimeOnly>` в схеме отображений |
 | тип `BINARY` | `BINARY(10)` в каталоге не опознавался (`Undefined`), хотя H2 именно так его и пишет | `"BINARY" => DataType.Binary`; `MapSystemType` отдаёт `byte[]` через существующую ветку |
 | лишний тип у функций массивов | generic-функции массивов (`ArrayContains<T>` и др.) писали третий аргумент с типом элемента | `IgnoreGenericParameters = true` в `H2FunctionAttribute`: H2 принимает только значения, а не типы |
@@ -215,17 +200,14 @@
 
 **Чего у H2 2.5 нет, и потому перевода нет:** место элемента в массиве
 (`Function "ARRAY_POSITION" not found` — у H2 `ARRAY_CONTAINS` отвечает, есть ли элемент, а не
-где он), пересечение двух массивов (`&&`) и один массив в другом (`<@`), коррелированный
-`UNNEST` (у H2 есть `UNNEST`, но аргумент не может ссылаться на строку внешнего запроса —
-`42122 Column not found`, и `LATERAL` у H2 нет). Квантованное сравнение `x = ANY (arr)` у H2
+где он), пересечение двух массивов (`&&`) и один массив в другом (`<@`). Коррелированный
+`UNNEST` в H2 2.5 невозможен: аргумент не может ссылаться на строку внешнего запроса, а
+`LATERAL` в диалекте отсутствует. H2Sharp читает `LATERAL` как одобренное отклонение D-057, и
+провайдер пишет `CROSS JOIN LATERAL` — поэтому `UNNEST(row.Array)` и табличные .NET-функции с
+аргументом внешней строки работают на движке. Квантованное сравнение `x = ANY (arr)` у H2
 есть, но провайдер его не пишет: `Contains` переводится в `ARRAY_CONTAINS`, а `SequenceEqual` —
 в `=`, и у H2 нет нужды в квантованной форме там, где есть функция; голый `= ANY` движок
 читает только в форме с подзапросом.
-
-**Что из этого провайдер может, а что ждёт движок.** Таблицу с массивом создать нельзя: движок
-не читает тип `ARRAY` (в `TypeInfo` порта нет места для типа элемента), и литерал массива не
-разбирается. Пробел движка записан в issue #14 движка. Остальное (столбец
-`timestamp with time zone`) порт читает.
 
 ## Что сверено с эталоном
 
@@ -252,23 +234,37 @@
 
 | Тест | Почему не переносится |
 |---|---|
-| `TestJsonb` | у H2 2.5 нет типа `jsonb`, есть `json` |
-| `TestXml` | у H2 2.5 нет типа `XML` |
+| `TestJsonb` | у H2 2.5 нет типа `jsonb`, есть `json`; строковый JSON уже покрыт `H2SharpTypeTests` |
 | `TestRange`, `TestRangeBulkCopy` | у H2 2.5 нет типов диапазонов (`int4range` и подобных) |
-| `UnnestTest`, `UnnestTest2` | `UNNEST` у H2 2.5 **есть** (`UNNEST(ARRAY[1,2,3])` читается, проверено на эталоне); тесты выброшены, потому что перевод коллекций строками в провайдере не написан, а не потому что функции нет |
 | `PartitionedTables` | в H2 2.5 нет партиционирования таблиц |
-| `UIntXXMappingTest` | в H2 2.5 нет беззнаковых целых типов |
-| `TestBigInteger` | в H2 2.5 нет типа `bigint` шире 64 бит |
-| `TestCustomType`, `TestRecordTableFunction`, `TestDynamicRecordFunction` | составные типы и `record` — понятие PostgreSQL; в H2 2.5 их нет |
-| `TestCustomAggregate` | `CREATE AGGREGATE` в H2 2.5 принимает имя класса Java, а не текст агрегата |
+| `TestCustomType` | это PostgreSQL range-тип (`NpgsqlRange`), а не H2 ROW |
+| `TestDynamicRecordFunction` | `jsonb_to_record` — функция PostgreSQL; H2 JSON не превращает документ в типизированную строку такой функцией |
 | `BulkCopy*` | `BinaryCopy` — протокол PostgreSQL; у H2 2.5 нет ничего похожего, и в движке нет массовой загрузки |
 | `PostgreSQLArrayTests`, `PostgreSQLExtensionsTests`, `Extensions/PostgreSQLTests*`, `Types/PostgreSQLTypeTests` | типы и расширения `Npgsql`: `NpgsqlPoint`, `NpgsqlInet`, `NpgsqlTypes`, `jsonb` — в H2 2.5 ничего подобного нет |
 
-А вот что переносится и стоит красным по вине порта, остаётся в наборе с трейтом
-`BlockedByPort`: функции (`CREATE ALIAS` в H2 2.5 — это Java, и порту нужен свой способ
-определить функцию), `COMMENT ON`, внешние ключи, соединения, удвоенная кавычка в имени,
-большие объекты, `INTERVAL` в `TIME` и два параметра в выражении. Производные таблицы и
-`LIMIT` с параметром порт с тех пор читает.
+Шесть upstream-тестов вернулись в набор, потому что движок и провайдер их уже умеют:
+
+* `TestBigInteger` — H2 2.5 хранит произвольную точность в `NUMERIC(78,0)`, а
+  `H2DataReader.GetFieldValue<BigInteger>` отдаёт значение; `UIntXXMappingTest` — беззнаковые
+  значения хранятся в более широких знаковых типах H2 (`integer`, `bigint`, `numeric(20,0)`).
+  Оба перенесены в `H2SharpUpstreamTypeTests`; массовая загрузка из upstream-теста BigInteger
+  не переносилась, потому что `BinaryCopy` — протокол PostgreSQL.
+* `UnnestTest`/`UnnestTest2` — `UNNEST` по массиву каждой строки. Движок читает `LATERAL`
+  (D-057), а провайдер пишет `CROSS JOIN LATERAL` для `CROSS APPLY`; тест
+  `H2SharpUnnestTests` проверяет результат, а не только отсутствие исключения.
+* `TestXml` — XML в H2 2.5 не является отдельным типом, но `XMLNODE`/`XMLTEXT` и
+  зарегистрированная .NET-функция `XMLPARSE` дают текст, который linq2db читает в
+  `XDocument` и `XmlDocument`; `H2SharpXmlTests`.
+* `TestRecordTableFunction` — набор строк с двумя колонками, который H2Sharp отдаёт
+  зарегистрированной табличной .NET-функцией; `H2SharpRecordTableFunctionTests`.
+* `TestCustomAggregate` — вместо Java-класса H2Sharp регистрирует .NET-агрегат через
+  `RegisterAggregate`; `H2SharpCustomAggregateTests` сравнивает его с встроенным `AVG`.
+
+`H2SharpRowTypeTests` отдельно держит SQL `ROW`: H2 отдаёт его как набор полей.
+
+А вот что переносится, то остаётся в наборе и теперь проходит: `COMMENT ON`, внешние ключи,
+соединения, удвоенная кавычка в имени, большие объекты, `INTERVAL` в DDL и два параметра в
+выражении. `CREATE ALIAS` остаётся отказом по D-037, а не дефектом порта.
 
 ## Набор ModelTests
 
@@ -288,30 +284,31 @@
 | функции H2 | `ForumFunctionTests.cs` |
 | сырые запросы | `ForumSqlQueryTests.cs` |
 | запросы без ожидания | `ForumAsyncTests.cs` |
-| массивы: DDL, `ARRAY_CONTAINS`, `=`,Cardinality | `ForumArrayTests.cs` |
+| массивы: DDL, `ARRAY_CONTAINS`, `=`, `CARDINALITY` | `ForumArrayTests.cs` |
+| оконные функции и агрегаты с `FILTER` | `ForumAggregateWindowTests.cs` |
 | схема каталога: таблицы, типы, ключи | `ForumSchemaTests.cs` |
 | типизированные колонки всех видов | `ForumTypedColumnTests.cs` |
 | сам провайдер: функции, соединение, опции | `ForumProviderTests.cs` |
-| формы, которые порт пока не читает | `ForumPortGapTests.cs` |
+| формы, которые эталон принимает | `ForumReferenceFormTests.cs` |
 
 Прогон:
 
 | Прогон | Прошло | Упало | Всего |
 |---|---:|---:|---:|
-| `Category!=BlockedByPort` | 173 | 0 | 173 |
+| `Category!=BlockedByPort` | 180 | 0 | 180 |
 | `Category=BlockedByPort` | 0 | 0 | 0 |
 
-Блок пуст: всё, что эталон принимает, порт читает. `INTERSECT`, `EXCEPT`,
-`WITHIN GROUP` в `LISTAGG` и `FILTER (WHERE ...)` у агрегата читаются с коммитом
+Блок пуст: всё, что эталон принимает и что спрашивает набор, порт читает. `INTERSECT`,
+`EXCEPT`, `WITHIN GROUP` в `LISTAGG` и `FILTER (WHERE ...)` у агрегата читаются с коммитом
 движка `69d522a` («Port set operations, savepoints, ordered aggregates and scalar
 subqueries») — тесты `The_authors_in_both_topics_are_met`,
 `The_authors_in_only_one_topic_are_set_apart`,
 `The_answers_of_one_topic_are_gathered_in_order`,
-`The_hidden_answers_are_counted_with_a_filter` разблокированы. `= ANY` с параметром
-работает при явном `DataParameter`; чтение `json` вернуло документ после того, как
-провайдер стал передавать JSON как `JsonDocument`.
+`The_hidden_answers_are_counted_with_a_filter` проходят. `= ANY` с параметром
+работает при явном `DataParameter`; чтение `json` возвращает документ, потому что
+провайдер передаёт JSON как `JsonDocument`.
 
-Покрытие провайдера, измеренное этим набором: **823 из 1014 строк (81,16 %)**. Порог держит
+Покрытие провайдера, измеренное этим набором: **1069 из 1227 строк (87,12 %)**. Порог держит
 `tools/CheckCoverage.ps1`.
 
 ## Набор тестов linq2db
@@ -341,6 +338,6 @@ data-driven тест в атрибуте перечисляет провайде
 
 Чтобы пошли провайдерные тесты, нужно расширить константы `TestProvName` (один файл, 115
 констант) именем «H2Sharp». Тогда исполнятся около 3700 тестов, и большинство из них упадёт:
-они проверяют SQL PostgreSQL, а не H2, и требуют возможностей, которых у порта пока нет
-(`JOIN`, подзапросы, CTE, `MERGE`, значение identity обратно, каталог). Это был бы тот же
-список дефектов порта, что и в EF-наборе, но полученный от независимого источника.
+они проверяют SQL PostgreSQL, а не H2, и требуют возможностей, которых у H2 2.5 нет
+(`jsonb`, диапазоны, составные типы, `BinaryCopy`). Это был бы тот же список отличий H2 от
+PostgreSQL, что и в EF-наборе, но полученный от независимого источника.

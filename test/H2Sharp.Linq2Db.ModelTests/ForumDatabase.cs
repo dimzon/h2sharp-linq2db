@@ -62,7 +62,7 @@ public static class ForumDatabase
     /// <param name="name">The name of the test: the database is named after it.</param>
     /// <returns>The connection to the database.</returns>
     public static DataConnection Open(string name)
-        => H2SharpTools.CreateDataConnection($"jdbc:h2:mem:{name}");
+        => H2SharpTools.CreateDataConnection($"Data Source={name};Storage=Memory");
 
     /// <summary>
     ///     Makes the tables of the forum, the way the provider writes them.

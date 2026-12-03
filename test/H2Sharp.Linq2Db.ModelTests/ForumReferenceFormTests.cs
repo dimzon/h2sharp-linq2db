@@ -10,20 +10,19 @@ using Xunit;
 namespace H2Sharp.Linq2Db.ModelTests;
 
 /// <summary>
-///     The forms of H2 2.5 the port does not read yet.
+///     The forms of H2 2.5 that were once unread, now read by the port.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         Every test here is a form the reference takes: the reference was asked about each of
-///         them, and it answered. The port does not read them yet, so the tests fail and are
-///         marked as the gaps of the port they are. They are not weakened and not thrown away:
-///         they are the signal that the port has not caught up with the reference.
+///         them, and it answered. They were kept in the suite while the port could not read them;
+///         now they pass, and they stay as the regression check for the forms.
 ///     </para>
 ///     <para>
-///         The gaps are listed in <c>docs/DIVERGENCES.md</c>.
+///         The remaining differences are listed in <c>docs/DIVERGENCES.md</c>.
 ///     </para>
 /// </remarks>
-public class ForumPortGapTests
+public class ForumReferenceFormTests
 {
     [Fact]
     public void The_texts_are_joined_with_the_pipes()
@@ -66,9 +65,10 @@ public class ForumPortGapTests
     {
         using var db = ForumDatabase.Filled(nameof(The_rows_are_asked_for_with_a_list_of_parameters));
 
-        // The array is handed over as a DataParameter: an anonymous object drops array
-        // properties from the command (a provider-side gap, tracked in DIVERGENCES),
-        // while a DataParameter arrives and the engine reads = ANY($ids).
+        // The array is handed over as a DataParameter: linq2db's object-parameter mechanism
+        // drops an array property of an anonymous object instead of adding it to the command
+        // (tracked in DIVERGENCES), while a DataParameter arrives and the engine reads
+        // = ANY($ids).
         List<int> ids = db.Query<int>(
                 """
                 SELECT "Id" FROM "Topics" WHERE "Id" = ANY($ids)

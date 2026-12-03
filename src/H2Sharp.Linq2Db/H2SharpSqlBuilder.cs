@@ -126,18 +126,20 @@ public class H2SharpSqlBuilder : BasicSqlBuilder<H2SharpOptions>
 
     /// <inheritdoc />
     /// <remarks>
+    ///     H2 2.5 has <c>MERGE INTO … USING … ON … WHEN MATCHED/NOT MATCHED</c>; the
+    ///     linq2db <c>InsertOrUpdate</c> is written as that merge.
+    /// </remarks>
+    protected override void BuildInsertOrUpdateQuery(SqlInsertOrUpdateStatement insertOrUpdate)
+        => BuildInsertOrUpdateQueryAsMerge(insertOrUpdate, null);
+
+    /// <inheritdoc />
+    /// <remarks>
     ///     <para>
-    ///         H2 2.5 has no <c>LATERAL</c> and no <c>CROSS APPLY</c>: the grammar of H2 2.5 has
-    ///         neither word, and the reference refuses both. A table function's argument cannot
-    ///         depend on the row of an outer query either — the reference answers
-    ///         <c>Column "T.NUM" not found</c> — because the correlation of H2 lives in the
-    ///         subqueries of a statement, and the arguments of a table function are not one.
-    ///     </para>
-    ///     <para>
-    ///         So the rows a query needs per row of a table are cut by a condition, and the
-    ///         function is asked for its own bounds. The range table of H2 is the case in point:
-    ///         <c>SYSTEM_RANGE(1, 3)</c> with the condition <c>r.X &lt;= t.Num</c> gives the rows
-    ///         the caller wants.
+    ///         H2 2.5 itself has no <c>LATERAL</c> and no <c>CROSS APPLY</c>; the reference refuses
+    ///         both. The H2Sharp engine reads <c>LATERAL</c> as the approved deviation D-057, so a
+    ///         linq2db <c>CROSS APPLY</c>/<c>OUTER APPLY</c> — which is how a correlated table
+    ///         function is written — is rendered as <c>CROSS JOIN LATERAL</c>/<c>LEFT JOIN LATERAL
+    ///         … ON 1=1</c>.
     ///     </para>
     /// </remarks>
     protected override bool BuildJoinType(SqlJoinedTable join, SqlSearchCondition condition)
@@ -145,11 +147,12 @@ public class H2SharpSqlBuilder : BasicSqlBuilder<H2SharpOptions>
         switch (join.JoinType)
         {
             case JoinType.CrossApply:
+                StringBuilder.Append("CROSS JOIN LATERAL ");
+                return false;
+
             case JoinType.OuterApply:
-                throw new NotSupportedException(
-                    "H2 2.5 has no LATERAL and no CROSS APPLY: the argument of a table function " +
-                    "cannot depend on the row of an outer query. Ask the function for its own " +
-                    "bounds and cut the rows with a condition.");
+                StringBuilder.Append("LEFT JOIN LATERAL ");
+                return true;
         }
 
         return base.BuildJoinType(join, condition);
@@ -280,6 +283,7 @@ public class H2SharpSqlBuilder : BasicSqlBuilder<H2SharpOptions>
             case DataType.Char     : StringBuilder.Append("char"); break;
             case DataType.Date     : StringBuilder.Append("date"); break;
             case DataType.Time     : StringBuilder.Append("time"); break;
+            case DataType.Interval : StringBuilder.Append("interval day to second"); break;
 
             // A moment in time is a timestamp, and the way linq2db holds a DateTime is
             // DataType.DateTime2. Without this case the column was created as a varchar,
