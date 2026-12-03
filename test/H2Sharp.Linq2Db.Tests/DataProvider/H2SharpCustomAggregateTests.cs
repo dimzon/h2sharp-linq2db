@@ -83,9 +83,11 @@ public class H2SharpCustomAggregateTests
     {
         const string name = nameof(A_registered_aggregate_is_called_the_same_way_as_the_builtin);
 
-        using H2Connection connection = new($"Data Source={name};Storage=Memory");
-        ((IH2Extensions)connection).RegisterAggregate("CUSTOM_AVG", () => new CustomAverage());
-        using var db = H2SharpTools.CreateDataConnection(connection);
+        using var source = new H2DataSourceBuilder($"Data Source={name};Storage=Memory")
+            .ConfigureExtensions(extensions =>
+                extensions.RegisterAggregate("CUSTOM_AVG", () => new CustomAverage()))
+            .Build();
+        using var db = H2SharpTools.CreateDataConnection(source);
 
         db.CreateTable<AggregateRow>();
         db.Insert(new AggregateRow { Id = 1, GroupName = "a", Value = 1 });

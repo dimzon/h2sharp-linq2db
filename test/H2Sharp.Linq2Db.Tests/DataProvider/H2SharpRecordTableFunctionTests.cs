@@ -47,18 +47,20 @@ public class H2SharpRecordTableFunctionTests
     {
         const string name = nameof(A_table_function_answers_rows_of_its_own_shape);
 
-        using H2Connection connection = new($"Data Source={name};Storage=Memory");
-        ((IH2Extensions)connection).RegisterTableUdf<int?, int?>("RECORD_ROWS", (first, second) =>
-            new H2TableUdfResult(
-                [
-                    new H2TableUdfColumn("param3", typeof(int)),
-                    new H2TableUdfColumn("param4", typeof(int)),
-                ],
-                [
-                    new object?[] { first, 23 },
-                    new object?[] { 333, second },
-                ]));
-        using var db = H2SharpTools.CreateDataConnection(connection);
+        using var source = new H2DataSourceBuilder($"Data Source={name};Storage=Memory")
+            .ConfigureExtensions(extensions => extensions.RegisterTableUdf<int?, int?>(
+                "RECORD_ROWS", (first, second) =>
+                    new H2TableUdfResult(
+                        [
+                            new H2TableUdfColumn("param3", typeof(int)),
+                            new H2TableUdfColumn("param4", typeof(int)),
+                        ],
+                        [
+                            new object?[] { first, 23 },
+                            new object?[] { 333, second },
+                        ])))
+            .Build();
+        using var db = H2SharpTools.CreateDataConnection(source);
 
         db.CreateTable<RecordSeed>();
         db.Insert(new RecordSeed { Id = 1 });

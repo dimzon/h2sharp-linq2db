@@ -142,11 +142,12 @@ function plus linq2db's converters read it into `XDocument`/`XmlDocument`:
 ```csharp
 using H2Sharp.Data;
 
-using H2Connection connection = new("Data Source=xml;Storage=Memory");
-((IH2Extensions)connection).RegisterUdf<string?, string?>(
-    "XMLPARSE", xml => xml, deterministic: true);
+using var source = new H2DataSourceBuilder("Data Source=xml;Storage=Memory")
+    .ConfigureExtensions(extensions => extensions.RegisterUdf<string?, string?>(
+        "XMLPARSE", xml => xml, deterministic: true))
+    .Build();
 
-using var db = H2SharpTools.CreateDataConnection(connection);
+using var db = H2SharpTools.CreateDataConnection(source);
 
 var document = db.Execute<XDocument>("SELECT XMLPARSE($p)", new DataParameter("p", "<xml/>"));
 var element  = db.Execute<string>("SELECT XMLNODE('a', NULL, 'x')"); // <a>x</a>
@@ -162,9 +163,11 @@ using H2Sharp.Data;
 using H2Sharp.Data.Extensions;
 using H2Sharp.Values;
 
-using H2Connection connection = new("Data Source=functions;Storage=Memory");
-((IH2Extensions)connection).RegisterAggregate("CUSTOM_AVG", () => new CustomAverage());
-using var db = H2SharpTools.CreateDataConnection(connection);
+using var source = new H2DataSourceBuilder("Data Source=functions;Storage=Memory")
+    .ConfigureExtensions(extensions =>
+        extensions.RegisterAggregate("CUSTOM_AVG", () => new CustomAverage()))
+    .Build();
+using var db = H2SharpTools.CreateDataConnection(source);
 
 var rows = await db.GetTable<Row>()
     .GroupBy(row => row.GroupName)

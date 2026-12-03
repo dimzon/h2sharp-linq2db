@@ -25,10 +25,11 @@ public class H2SharpXmlTests
     {
         const string name = nameof(Xml_is_text_and_the_parse_function_is_registered);
 
-        using H2Connection connection = new($"Data Source={name};Storage=Memory");
-        ((IH2Extensions)connection).RegisterUdf<string?, string?>(
-            "XMLPARSE", xml => xml, deterministic: true);
-        using var db = H2SharpTools.CreateDataConnection(connection);
+        using var source = new H2DataSourceBuilder($"Data Source={name};Storage=Memory")
+            .ConfigureExtensions(extensions => extensions.RegisterUdf<string?, string?>(
+                "XMLPARSE", xml => xml, deterministic: true))
+            .Build();
+        using var db = H2SharpTools.CreateDataConnection(source);
 
         Assert.Equal("<xml/>", db.Execute<string>("SELECT XMLPARSE('<xml/>')"));
 
