@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/h2sharp-icon-512.png" alt="H2Sharp" width="120">
+</p>
+
 # H2Sharp.Linq2Db
 
 [![NuGet](https://img.shields.io/nuget/vpre/H2Sharp.Linq2Db?label=NuGet)](https://www.nuget.org/packages/H2Sharp.Linq2Db)
@@ -24,6 +28,16 @@ dotnet add package H2Sharp.Linq2Db --prerelease
 
 The package depends on the published `H2Sharp` engine and on `linq2db 6.5.0`. The engine package
 is itself a prerelease of the H2 2.5 port; the provider follows the engine's versioning rules.
+
+## Documentation and packages
+
+| | |
+|---|---|
+| **Documentation** | [dimzon.github.io/h2sharp-site](https://dimzon.github.io/h2sharp-site/) — the SQL reference pinned to the ported version, the .NET API and the status |
+| **This provider** | [`H2Sharp.Linq2Db`](https://www.nuget.org/packages/H2Sharp.Linq2Db) |
+| **Engine** | [H2Sharp](https://github.com/dimzon/h2sharp) — [`H2Sharp`](https://www.nuget.org/packages/H2Sharp) |
+| **EF Core provider** | [H2Sharp.EntityFrameworkCore](https://github.com/dimzon/h2sharp-efcore) — [`H2Sharp.EntityFrameworkCore`](https://www.nuget.org/packages/H2Sharp.EntityFrameworkCore) |
+| **Window and binary functions** | [H2Sharp.EntityFrameworkCore.Extensions](https://github.com/dimzon/h2sharp-efcore-extensions) — [`WindowFunctions`](https://www.nuget.org/packages/H2Sharp.EntityFrameworkCore.WindowFunctions) · [`BinaryFunctions`](https://www.nuget.org/packages/H2Sharp.EntityFrameworkCore.BinaryFunctions) |
 
 ## Quick start
 
@@ -204,8 +218,16 @@ coverage; the current result is **1069 / 1227 lines (87.12 %)**.
 ## Related projects
 
 - **H2Sharp** — the C# port of H2 2.5: <https://github.com/dimzon/h2sharp>
-- **H2Sharp.EntityFrameworkCore** — the EF Core provider: <https://github.com/dimzon/h2sharp-efcore>
+  ([NuGet](https://www.nuget.org/packages/H2Sharp))
+- **H2Sharp.EntityFrameworkCore** — the EF Core provider:
+  <https://github.com/dimzon/h2sharp-efcore>
+  ([NuGet](https://www.nuget.org/packages/H2Sharp.EntityFrameworkCore))
+- **H2Sharp.EntityFrameworkCore.Extensions** — window and binary functions for the EF Core
+  provider: <https://github.com/dimzon/h2sharp-efcore-extensions>
+  ([`WindowFunctions`](https://www.nuget.org/packages/H2Sharp.EntityFrameworkCore.WindowFunctions),
+  [`BinaryFunctions`](https://www.nuget.org/packages/H2Sharp.EntityFrameworkCore.BinaryFunctions))
 - **linq2db** — the ORM this provider plugs into: <https://github.com/linq2db/linq2db>
+- **Documentation site** — <https://dimzon.github.io/h2sharp-site/>
 
 ## License
 

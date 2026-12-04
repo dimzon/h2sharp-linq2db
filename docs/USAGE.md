@@ -68,7 +68,7 @@ dotnet add package H2Sharp.Linq2Db --prerelease
 ```
 
 The package depends on the published `H2Sharp` engine package and on `linq2db 6.5.0`. The
-current prerelease is `6.5.3-alpha.4`; the engine is `0.1.44-alpha.2`.
+current prerelease is `6.5.3-alpha.5`; the engine is `0.1.45-alpha.1`.
 
 The repository itself builds against the engine's sibling checkout while both are being developed;
 linq2db comes from its released package. The paths are overridden with the `H2SharpProject` and
